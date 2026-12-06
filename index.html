@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="AI 사진관">
+  <meta name="theme-color" content="#E8412C">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <title>AI 사진관</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app">
+
+  <!-- ① 첫 화면 -->
+  <section class="screen active" id="s-home">
+    <button class="gear" id="btn-settings" aria-label="선생님 설정">
+      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.4 7.4 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+    </button>
+    <div class="home-inner">
+      <div class="prints" aria-hidden="true">
+        <div class="print p1"><div class="pic"><span>🎨</span></div></div>
+        <div class="print p2"><div class="pic"><span>🚀</span></div></div>
+        <div class="print p3"><div class="pic"><span>👑</span></div></div>
+      </div>
+      <div class="home-text">
+        <h1 id="event-title">AI 사진관</h1>
+        <p class="lead">사진을 찍으면<br>AI 화가가 멋진 그림으로 바꿔 줘요!</p>
+        <button class="big-btn" id="btn-start">📸 사진 찍으러 가기</button>
+        <p class="notice" id="home-notice" hidden></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ② 카메라 -->
+  <section class="screen" id="s-camera">
+    <header class="topbar">
+      <button class="pill" data-go="home">← 처음으로</button>
+      <span class="hint">얼굴이 네모 안에 들어오게 해 주세요</span>
+      <button class="pill" id="btn-flip" hidden>🔄 카메라 바꾸기</button>
+    </header>
+    <div class="cam-stage">
+      <div class="viewfinder" id="viewfinder">
+        <video id="video" playsinline muted autoplay></video>
+        <div class="countdown" id="countdown"></div>
+        <div class="flash" id="flash"></div>
+        <div class="cam-fallback" id="cam-fallback" hidden>
+          <p id="cam-fallback-msg">카메라 화면을 열 수 없어요.</p>
+          <button class="big-btn" id="btn-native-cam">📷 카메라 앱으로 찍기</button>
+          <button class="pill" id="btn-album">🖼️ 앨범에서 고르기</button>
+        </div>
+      </div>
+    </div>
+    <div class="cam-actions">
+      <button class="shutter" id="btn-shutter" aria-label="사진 찍기"><span></span></button>
+      <button class="pill small" id="btn-album2">🖼️ 앨범에서</button>
+    </div>
+    <input type="file" id="file-camera" accept="image/*" capture="user" hidden>
+    <input type="file" id="file-album" accept="image/*" hidden>
+  </section>
+
+  <!-- ③ 사진 확인 -->
+  <section class="screen" id="s-confirm">
+    <h2>이 사진으로 할까요?</h2>
+    <div class="photo-stage"><img id="confirm-img" class="photo" alt="찍은 사진"></div>
+    <div class="row">
+      <button class="ghost-btn" id="btn-retake">↺ 다시 찍기</button>
+      <button class="big-btn" id="btn-ok">좋아요! 그림 고르기 →</button>
+    </div>
+  </section>
+
+  <!-- ④ 스타일 고르기 -->
+  <section class="screen" id="s-style">
+    <header class="topbar">
+      <button class="pill" id="btn-style-back">← 사진 다시 찍기</button>
+      <span class="hint">마음에 드는 그림을 눌러 주세요</span>
+      <img id="style-thumb" class="thumb" alt="">
+    </header>
+    <h2 class="style-title">어떤 그림으로 바꿀까요?</h2>
+    <div class="style-grid" id="style-grid"></div>
+  </section>
+
+  <!-- ⑤ 변신 중 -->
+  <section class="screen" id="s-loading">
+    <div class="loading-card">
+      <div class="loading-photo">
+        <img id="loading-img" alt="">
+        <div class="sparkles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="scan" aria-hidden="true"></div>
+      </div>
+      <div class="loading-text">
+        <p class="loading-style" id="loading-style"></p>
+        <h2 id="loading-msg">AI 화가가 붓을 고르는 중…</h2>
+        <div class="progress"><div id="progress-bar"></div></div>
+        <p class="muted" id="loading-time">보통 20~60초쯤 걸려요</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ⑥ 결과 -->
+  <section class="screen" id="s-result">
+    <div class="result-stage"><img id="result-img" alt="AI가 바꾼 사진"></div>
+    <div class="result-side">
+      <h2>짜잔! 완성!</h2>
+      <p class="muted" id="result-note"></p>
+      <div class="result-actions">
+        <button class="act" id="btn-share">📤 저장 · 보내기</button>
+        <button class="act" id="btn-print">🖨️ 인쇄하기</button>
+        <button class="act" id="btn-again">🎨 다른 그림으로</button>
+        <button class="act primary" id="btn-home">📸 처음으로</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 오류 -->
+  <section class="screen" id="s-error">
+    <div class="error-card">
+      <div class="error-emoji">😵</div>
+      <h2 id="error-msg">문제가 생겼어요</h2>
+      <p class="muted small" id="error-detail"></p>
+      <div class="row">
+        <button class="ghost-btn" data-go="home">처음으로</button>
+        <button class="big-btn" id="btn-retry">다시 해 보기</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 선생님 설정 -->
+  <section class="screen scroll" id="s-settings">
+    <div class="panel">
+      <header class="panel-head">
+        <h2>⚙️ 선생님 설정</h2>
+        <button class="pill" id="btn-settings-close">저장하고 닫기</button>
+      </header>
+      <p class="banner" id="first-run" hidden>처음 사용하시네요! OpenAI API 키와 설정 비밀번호를 입력해 주세요.</p>
+
+      <fieldset>
+        <legend>OpenAI 연결</legend>
+        <label>API 키
+          <div class="inline">
+            <input type="password" id="set-key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-...">
+            <button class="pill" id="btn-key-show" type="button">보기</button>
+            <button class="pill" id="btn-key-test" type="button">연결 테스트</button>
+          </div>
+        </label>
+        <p class="small" id="key-test-result"></p>
+        <label>AI 모델
+          <select id="set-model">
+            <option value="gpt-image-2.6-flare">gpt-image-2.6-flare · 빠름 (추천)</option>
+            <option value="gpt-image-2.6-sunburst">gpt-image-2.6-sunburst · 더 정교, 느림</option>
+            <option value="gpt-image-1.5">gpt-image-1.5 · 이전 모델</option>
+            <option value="gpt-image-1-mini">gpt-image-1-mini · 저렴, 얼굴 유지 약함</option>
+          </select>
+        </label>
+        <label>그림 품질
+          <select id="set-quality">
+            <option value="low">낮음 · 가장 빠르고 저렴</option>
+            <option value="medium">보통 (추천)</option>
+            <option value="high">높음 · 느리고 비쌈</option>
+          </select>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>사진관</legend>
+        <label>사진관 이름 (결과 사진 아래에 찍혀요)
+          <input type="text" id="set-title" maxlength="30">
+        </label>
+        <label>사진 방향
+          <select id="set-orientation">
+            <option value="portrait">세로 (1~2명)</option>
+            <option value="landscape">가로 (단체 사진)</option>
+          </select>
+        </label>
+        <div class="grid2">
+          <label>하루 최대 변신 횟수
+            <input type="number" id="set-limit" min="1" max="9999" inputmode="numeric">
+          </label>
+          <label>결과 화면 자동 종료 (초)
+            <input type="number" id="set-idle" min="20" max="600" inputmode="numeric">
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" id="set-autosave"> 완성된 사진을 이 아이패드의 갤러리에 자동 보관</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>보안</legend>
+        <label>설정 비밀번호 (숫자 4자리, 학생들이 설정을 못 열게)
+          <input type="password" id="set-pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>오늘 사용량</legend>
+        <p id="usage-text"></p>
+        <div class="row left">
+          <button class="pill" id="btn-usage-reset" type="button">오늘 횟수 초기화</button>
+          <button class="pill" id="btn-open-gallery" type="button">🖼️ 보관된 사진 보기</button>
+          <button class="pill" id="btn-fullscreen" type="button">⛶ 전체 화면</button>
+        </div>
+      </fieldset>
+    </div>
+  </section>
+
+  <!-- 보관함 -->
+  <section class="screen scroll" id="s-gallery">
+    <div class="panel wide">
+      <header class="panel-head">
+        <h2>🖼️ 보관된 사진 <span class="muted" id="gallery-count"></span></h2>
+        <div class="row tight">
+          <button class="pill" id="btn-share-all">📤 전체 보내기</button>
+          <button class="pill danger" id="btn-delete-all">모두 지우기</button>
+          <button class="pill" id="btn-gallery-close">닫기</button>
+        </div>
+      </header>
+      <p class="muted small">사진은 이 아이패드 안에만 보관돼요. 행사가 끝나면 “전체 보내기”로 사진 앱이나 선생님 휴대폰(AirDrop)에 옮겨 두세요.</p>
+      <div class="gallery-grid" id="gallery-grid"></div>
+      <p class="muted" id="gallery-empty" hidden>아직 보관된 사진이 없어요.</p>
+    </div>
+  </section>
+</main>
+
+<!-- 비밀번호 입력 -->
+<div class="modal" id="pin-modal" hidden>
+  <div class="pin-box">
+    <h3>선생님 비밀번호</h3>
+    <div class="pin-dots" id="pin-dots"><i></i><i></i><i></i><i></i></div>
+    <div class="keypad" id="keypad"></div>
+  </div>
+</div>
+
+<!-- 보관함 크게 보기 -->
+<div class="modal" id="viewer" hidden>
+  <div class="viewer-box">
+    <img id="viewer-img" alt="">
+    <div class="row">
+      <button class="pill" id="viewer-share">📤 보내기</button>
+      <button class="pill" id="viewer-print">🖨️ 인쇄</button>
+      <button class="pill danger" id="viewer-delete">지우기</button>
+      <button class="pill" id="viewer-close">닫기</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<div id="print-area"><img id="print-img" alt=""></div>
+
+<script src="styles.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
