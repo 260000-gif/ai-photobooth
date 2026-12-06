@@ -99,6 +99,9 @@
     state.theme = 'plain';
     state.message = '';
     state.stickers = [];
+    // 화면에 남은 이전 학생의 사진 · 카드 · 스티커 지우기
+    for (const id of ['#confirm-img', '#loading-img', '#result-img', '#card-img', '#style-thumb']) $(id).removeAttribute('src');
+    $('#sticker-layer').textContent = '';
     state.style = null;
   }
 
@@ -701,17 +704,34 @@
     return { wmm, hmm, W: px(wmm), H: px(hmm) };
   }
 
-  /* 배경 그림 보관 (테마 + 사진 방향마다 한 장) */
-  const frameKey = (id) => `${id}:${settings.orientation}`;
-  const getFrame = (id) => dbRun('frames', 'readonly', (s) => s.get(frameKey(id)))
-    .then((r) => (r && r.blob) || null).catch(() => null);
-  const putFrame = (id, blob) => dbRun('frames', 'readwrite', (s) => s.put({ key: frameKey(id), blob, createdAt: Date.now() }));
+  /* 꾸미기 배경: 앱에 미리 들어 있는 기본 배경(assets) + 선생님이 "+ 더 만들기"로 추가한 배경(이 아이패드) */
+  const ASSETS = window.BUILTIN_ASSETS || { frames: {}, stickers: {} };
+  const builtinFrame = (themeId) => {
+    const f = (ASSETS.frames || {})[themeId];
+    return f ? f[settings.orientation] || '' : '';
+  };
+  // 추가 배경 키: "테마:방향:시각" (예전 버전의 "테마:방향"도 함께 읽음)
+  async function listCustomFrames() {
+    try {
+      const all = await dbRun('frames', 'readonly', (s) => s.getAll());
+      return all
+        .map((r) => { const [theme, orientation] = String(r.key).split(':'); return { key: r.key, theme, orientation, blob: r.blob, createdAt: r.createdAt || 0 }; })
+        .filter((r) => r.orientation === settings.orientation && r.blob)
+        .sort((a, b) => a.createdAt - b.createdAt);
+    } catch { return []; }
+  }
+  const addCustomFrame = (themeId, blob) => dbRun('frames', 'readwrite',
+    (s) => s.put({ key: `${themeId}:${settings.orientation}:${Date.now()}`, blob, createdAt: Date.now() }));
+  async function clearCustomFrames(themeId) {
+    const mine = (await listCustomFrames()).filter((f) => f.theme === themeId);
+    for (const f of mine) await dbRun('frames', 'readwrite', (s) => s.delete(f.key));
+  }
 
   const drawing = new Map(); // 같은 배경을 동시에 두 번 그리지 않게
 
-  /* GPT로 꾸미기 배경 그리기 → 보관함에 저장 */
+  /* GPT로 꾸미기 배경을 새로 그려 이 아이패드에 추가 (선생님 설정의 "+ 더 만들기"에서만 호출) */
   function generateFrame(theme) {
-    const key = frameKey(theme.id);
+    const key = `${theme.id}:${settings.orientation}`;
     if (drawing.has(key)) return drawing.get(key);
     const land = settings.orientation === 'landscape';
     const job = (async () => {
@@ -726,7 +746,7 @@
             body: JSON.stringify({
               model: settings.model,
               prompt: `Decorative background artwork for a printed photo card in ${land ? 'landscape' : 'portrait'} orientation, featuring ${theme.prompt}. ${FRAME_RULES}`,
-              size: land ? '1536x1024' : '1024x1536',
+              size: land ? '1760x1184' : '1184x1760',
               quality: settings.quality,
               output_format: 'jpeg',
               n: 1,
@@ -743,7 +763,7 @@
         if (!b64) throw new FriendlyError('AI가 배경을 돌려주지 않았어요.', '응답에 이미지 없음');
         addUsage(body.usage && body.usage.total_tokens, 'frame');
         const blob = b64ToBlob(b64, `image/${body.output_format || 'jpeg'}`);
-        await putFrame(theme.id, blob).catch(() => {});
+        await addCustomFrame(theme.id, blob);
         return blob;
       } finally {
         clearTimeout(timeout);
@@ -869,37 +889,60 @@
 
   async function openDecorate() {
     if (!state.rawBlob) return;
+    // 앞 학생의 카드가 잠깐이라도 보이지 않게 먼저 비우기
+    deco.base = null;
+    $('#card-img').removeAttribute('src');
     deco.photo = await loadImage(URL.createObjectURL(state.rawBlob), true);
     $('#deco-message').value = state.message || '';
     $('#print-hint').hidden = settings.printMode === 'dialog';
-    renderThemeChips();
     renderPackChips();
     switchTab('bg');
     selectSticker(null);
     show('decorate');
     rebuildStickerLayer();
-    selectTheme(state.theme || 'plain');
+    await renderFramePicks();
+    const keep = framePicks.find((f) => f.id === state.theme);
+    selectFrame(keep || framePicks[0]);
   }
 
-  function renderThemeChips() {
+  /* 배경 고르기: 기본 + 테마별 기본 배경 + 선생님이 추가한 배경 (모두 미리 만들어진 그림 — AI 호출 없음) */
+  let framePicks = [];
+  let framePickUrls = [];
+  async function renderFramePicks() {
+    framePickUrls.forEach((u) => URL.revokeObjectURL(u));
+    framePickUrls = [];
+    const custom = await listCustomFrames();
+    framePicks = [{ id: 'plain', name: '기본', src: '' }];
+    for (const t of THEMES) {
+      const b = builtinFrame(t.id);
+      if (b) framePicks.push({ id: `b:${t.id}`, name: t.name, src: b });
+      custom.filter((c) => c.theme === t.id).forEach((c, i) => {
+        const url = URL.createObjectURL(c.blob);
+        framePickUrls.push(url);
+        framePicks.push({ id: `c:${c.key}`, name: `${t.name} ${i + 2}`, src: url });
+      });
+    }
     const wrap = $('#theme-grid');
     wrap.textContent = '';
-    for (const t of [PLAIN, ...THEMES]) {
+    for (const f of framePicks) {
       const b = document.createElement('button');
-      b.className = 'theme-chip';
-      b.dataset.id = t.id;
-      b.style.setProperty('--c', t.color || '#eee');
-      const em = document.createElement('span');
-      em.className = 'em';
-      em.textContent = t.emoji || '✨';
+      b.className = 'frame-pick';
+      b.dataset.id = f.id;
+      const th = document.createElement('span');
+      th.className = 'fp-thumb';
+      if (f.src) {
+        const im = document.createElement('img');
+        im.src = f.src;
+        im.alt = '';
+        im.loading = 'lazy';
+        th.append(im);
+      } else th.textContent = '🤍';
       const nm = document.createElement('span');
       nm.className = 'nm';
-      nm.textContent = t.name;
-      b.append(em, nm);
-      b.addEventListener('click', () => selectTheme(t.id));
+      nm.textContent = f.name;
+      b.append(th, nm);
+      b.addEventListener('click', () => selectFrame(f));
       wrap.append(b);
-      // 아직 안 그린 배경에는 "AI" 표시 (처음 고르면 그리느라 시간이 걸림)
-      if (t.id !== 'plain') getFrame(t.id).then((f) => b.classList.toggle('fresh', !f));
     }
   }
 
@@ -910,32 +953,21 @@
     $('#btn-deco-share').disabled = on;
   }
 
-  async function selectTheme(id) {
-    state.theme = id;
+  async function selectFrame(f) {
+    if (!f) return;
+    state.theme = f.id;
     const my = ++deco.token;
-    document.querySelectorAll('.theme-chip').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
-    setDecoBusy(false);
-    if (id === 'plain') { deco.frame = null; await renderCard(); return; }
-    const theme = THEMES.find((t) => t.id === id);
-    if (!theme) return;
-    let blob = await getFrame(id);
-    if (!blob) {
-      setDecoBusy(true, `${theme.emoji || ''} ${theme.name} 배경을 AI가 그리고 있어요… (20~60초)`);
-      try {
-        blob = await generateFrame(theme);
-        const chip = document.querySelector(`.theme-chip[data-id="${id}"]`);
-        if (chip) chip.classList.remove('fresh');
-      } catch (err) {
-        if (my !== deco.token) return;
-        setDecoBusy(false);
-        toast(err instanceof FriendlyError ? err.message : '배경을 그리지 못했어요.', 4000);
-        selectTheme('plain');
-        return;
-      }
+    document.querySelectorAll('.frame-pick').forEach((b) => b.classList.toggle('on', b.dataset.id === f.id));
+    if (!f.src) { deco.frame = null; await renderCard(); return; }
+    try {
+      const img = await loadImage(f.src);
+      if (my !== deco.token) return; // 그 사이 다른 배경을 골랐으면 무시
+      deco.frame = img;
+    } catch {
+      if (my !== deco.token) return;
+      toast('배경 그림을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.', 4000);
+      deco.frame = null;
     }
-    if (my !== deco.token) return; // 그 사이 다른 배경을 골랐으면 무시
-    deco.frame = await loadImage(URL.createObjectURL(blob), true);
-    setDecoBusy(false);
     await renderCard();
   }
 
@@ -1025,9 +1057,13 @@
   ];
   const MAX_STICKERS = 30;
 
-  const getPack = (id) => dbRun('stickers', 'readonly', (s) => s.get(id))
-    .then((r) => (r && r.items) || []).catch(() => []);
-  const putPack = (id, items) => dbRun('stickers', 'readwrite', (s) => s.put({ key: id, items, updatedAt: Date.now() }));
+  // 선생님이 "+ 더 만들기"로 추가한 스티커 (이 아이패드에만 보관)
+  const getPackRec = (id) => dbRun('stickers', 'readonly', (s) => s.get(id))
+    .then((r) => ({ items: (r && r.items) || [], sheets: (r && r.sheets) || 0 })).catch(() => ({ items: [], sheets: 0 }));
+  const getPack = (id) => getPackRec(id).then((r) => r.items);
+  const putPack = (id, items, sheets) => dbRun('stickers', 'readwrite', (s) => s.put({ key: id, items, sheets, updatedAt: Date.now() }));
+  const clearPack = (id) => dbRun('stickers', 'readwrite', (s) => s.delete(id));
+  const builtinStickers = (id) => (ASSETS.stickers || {})[id] || [];
 
   /* AI가 그린 스티커 시트(투명 배경)를 스티커 하나하나로 자르기 */
   async function segmentSheet(blob) {
@@ -1166,9 +1202,12 @@
 
   /* GPT로 스티커 시트 한 장(9개) 그리기 → 잘라서 팩에 더하기 */
   const stickerJobs = new Map();
-  function generateStickerSheet(pack, { replace = false } = {}) {
+  function generateStickerSheet(pack) {
     if (stickerJobs.has(pack.id)) return stickerJobs.get(pack.id);
     const job = (async () => {
+      const rec = await getPackRec(pack.id);
+      const prompts = pack.prompts || [pack.prompt];
+      const prompt = prompts[(Math.ceil(builtinStickers(pack.id).length / 9) + rec.sheets) % prompts.length];
       const ctrl = new AbortController();
       const timeout = setTimeout(() => ctrl.abort(), 180000);
       try {
@@ -1179,7 +1218,7 @@
             headers: { Authorization: `Bearer ${settings.apiKey}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({
               model: settings.model,
-              prompt: `${STICKER_RULES} Stickers: ${pack.prompt}.`,
+              prompt: `${STICKER_RULES} Stickers: ${prompt}.`,
               size: '1024x1024',
               quality: settings.quality,
               background: 'transparent',
@@ -1199,8 +1238,8 @@
         addUsage(body.usage && body.usage.total_tokens, 'sticker');
         const pieces = await segmentSheet(b64ToBlob(b64, 'image/png'));
         if (!pieces.length) throw new FriendlyError('스티커를 잘라 내지 못했어요. 다시 만들어 주세요.', '시트에서 스티커를 찾지 못함');
-        const items = replace ? pieces : [...(await getPack(pack.id)), ...pieces];
-        await putPack(pack.id, items);
+        const items = [...rec.items, ...pieces];
+        await putPack(pack.id, items, rec.sheets + 1);
         delete stickerUrlCache[pack.id];
         return items;
       } finally {
@@ -1270,7 +1309,10 @@
       try { await document.fonts.load(`96px Jua`); } catch { /* 기본 글꼴 */ }
       list = WORDS.map((w, i) => { const c = wordSticker(w, i); return { src: c.toDataURL('image/png'), aspect: c.height / c.width }; });
     } else {
-      list = (await getPack(id)).map((it) => ({ src: URL.createObjectURL(it.blob), aspect: it.aspect }));
+      list = [
+        ...builtinStickers(id).map((it) => ({ src: it.src, aspect: it.aspect })),
+        ...(await getPack(id)).map((it) => ({ src: URL.createObjectURL(it.blob), aspect: it.aspect })),
+      ];
     }
     if (list.length) stickerUrlCache[id] = list;
     return list;
@@ -1297,7 +1339,6 @@
       b.textContent = `${p.emoji || '⭐'} ${p.name}`;
       b.addEventListener('click', () => selectPack(p.id));
       row.append(b);
-      if (!BUILTIN.some((x) => x.id === p.id)) getPack(p.id).then((items) => b.classList.toggle('fresh', !items.length));
     }
     currentPack = '';
   }
@@ -1308,27 +1349,16 @@
     document.querySelectorAll('.pack-chip').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
     const grid = $('#sticker-grid');
     grid.textContent = '';
-    let list = await packStickers(id);
-    const pack = PACKS.find((p) => p.id === id);
-    if (!list.length && pack) {
-      grid.innerHTML = '<p class="sticker-wait"><span class="spinner small"></span>AI가 스티커를 그리고 있어요… (10~40초)</p>';
-      try {
-        await generateStickerSheet(pack);
-        const chip = document.querySelector(`.pack-chip[data-id="${id}"]`);
-        if (chip) chip.classList.remove('fresh');
-        list = await packStickers(id);
-      } catch (err) {
-        if (my !== packToken) return;
-        grid.textContent = '';
-        const p = document.createElement('p');
-        p.className = 'sticker-wait';
-        p.textContent = err instanceof FriendlyError ? err.message : '스티커를 그리지 못했어요.';
-        grid.append(p);
-        return;
-      }
-    }
+    const list = await packStickers(id);
     if (my !== packToken) return;
     grid.textContent = '';
+    if (!list.length) {
+      const p = document.createElement('p');
+      p.className = 'sticker-wait';
+      p.textContent = '아직 스티커가 없어요. 선생님 설정에서 “+ 더 만들기”로 만들 수 있어요.';
+      grid.append(p);
+      return;
+    }
     for (const st of list) {
       const b = document.createElement('button');
       b.className = 'sticker-pick';
@@ -1501,172 +1531,116 @@
     return b64ToBlob(url.slice(url.indexOf(',') + 1), 'image/jpeg');
   }
 
-  /* ── 선생님 설정: AI 스티커 팩 ── */
-  let stickerAdminUrls = [];
+  /* ── 선생님 설정: 스티커 팩 / 꾸미기 배경 — 기본은 이미 들어 있고, "+ 더 만들기"만 AI를 씀 ── */
+  let adminUrls = [];
+  function adminTile(grid, { thumbClass, name, countText, extra, onMake, onClear }) {
+    const tile = document.createElement('div');
+    tile.className = 'frame-tile';
+    const thumb = document.createElement('div');
+    thumb.className = thumbClass;
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = name;
+    const cnt = document.createElement('span');
+    cnt.className = 'small muted';
+    cnt.textContent = countText;
+    const row = document.createElement('div');
+    row.className = 'row tight';
+    const make = document.createElement('button');
+    make.className = 'pill small';
+    make.type = 'button';
+    make.textContent = '+ 더 만들기';
+    make.addEventListener('click', () => onMake(make));
+    row.append(make);
+    if (extra > 0) {
+      const clr = document.createElement('button');
+      clr.className = 'pill small danger';
+      clr.type = 'button';
+      clr.textContent = '추가분 지우기';
+      clr.addEventListener('click', onClear);
+      row.append(clr);
+    }
+    tile.append(thumb, nm, cnt, row);
+    grid.append(tile);
+    return thumb;
+  }
+  const addThumb = (thumb, src) => {
+    const im = document.createElement('img');
+    im.src = src;
+    im.alt = '';
+    im.loading = 'lazy';
+    thumb.append(im);
+  };
+
   async function renderStickerAdmin() {
-    stickerAdminUrls.forEach((u) => URL.revokeObjectURL(u));
-    stickerAdminUrls = [];
     const grid = $('#sticker-admin');
     grid.textContent = '';
     for (const p of PACKS) {
-      const tile = document.createElement('div');
-      tile.className = 'frame-tile';
-      const thumb = document.createElement('div');
-      thumb.className = 'st-thumb';
-      const nm = document.createElement('span');
-      nm.className = 'nm';
-      nm.textContent = `${p.emoji || ''} ${p.name}`;
-      const cnt = document.createElement('span');
-      cnt.className = 'small muted';
-      const row = document.createElement('div');
-      row.className = 'row tight';
-      const make = document.createElement('button');
-      make.className = 'pill small';
-      make.type = 'button';
-      const redo = document.createElement('button');
-      redo.className = 'pill small';
-      redo.type = 'button';
-      redo.textContent = '다시';
-      tile.append(thumb, nm, cnt, row);
-      grid.append(tile);
-      const items = await getPack(p.id);
-      cnt.textContent = items.length ? `${items.length}개` : '아직 없음';
-      make.textContent = items.length ? '+ 더 만들기' : '만들기';
-      row.append(make);
-      if (items.length) row.append(redo);
-      for (const it of items.slice(0, 6)) {
-        const u = URL.createObjectURL(it.blob);
-        stickerAdminUrls.push(u);
-        const im = document.createElement('img');
-        im.src = u;
-        im.alt = '';
-        thumb.append(im);
-      }
-      if (!items.length) thumb.textContent = p.emoji || '⭐';
-      make.addEventListener('click', () => drawStickersFromSettings(p, make, false));
-      redo.addEventListener('click', () => drawStickersFromSettings(p, redo, true));
+      const base = builtinStickers(p.id);
+      const extra = await getPack(p.id);
+      const thumb = adminTile(grid, {
+        thumbClass: 'st-thumb',
+        name: `${p.emoji || ''} ${p.name}`,
+        countText: `기본 ${base.length}개${extra.length ? ` · 추가 ${extra.length}개` : ''}`,
+        extra: extra.length,
+        onMake: (btn) => runMake(btn, () => generateStickerSheet(p), renderStickerAdmin),
+        onClear: async () => {
+          if (!window.confirm(`“${p.name}”에 AI로 추가한 스티커 ${extra.length}개를 지울까요? (기본 스티커는 그대로 있어요)`)) return;
+          await clearPack(p.id);
+          delete stickerUrlCache[p.id];
+          renderStickerAdmin();
+        },
+      });
+      const shown = [...base.map((b) => b.src), ...extra.slice(-3).map((e) => { const u = URL.createObjectURL(e.blob); adminUrls.push(u); return u; })];
+      shown.slice(0, 6).forEach((src) => addThumb(thumb, src));
+      if (!shown.length) thumb.textContent = p.emoji || '⭐';
     }
   }
 
-  async function drawStickersFromSettings(pack, btn, replace) {
-    if (!collectSettings()) return;
-    if (!settings.apiKey) { toast('API 키를 먼저 넣어 주세요.'); return; }
-    btn.disabled = true;
-    btn.textContent = '그리는 중…';
-    try {
-      await generateStickerSheet(pack, { replace });
-      await renderStickerAdmin();
-    } catch (err) {
-      btn.disabled = false;
-      btn.textContent = '다시 시도';
-      toast(err instanceof FriendlyError ? `${err.message} ${err.detail || ''}` : '스티커를 그리지 못했어요.', 5000);
-    }
-    renderUsage();
-  }
-
-  $('#btn-stickers-all').addEventListener('click', async () => {
-    if (!collectSettings()) return;
-    if (!settings.apiKey) { toast('API 키를 먼저 넣어 주세요.'); return; }
-    const out = $('#stickers-progress');
-    const btn = $('#btn-stickers-all');
-    const missing = [];
-    for (const p of PACKS) if (!(await getPack(p.id)).length) missing.push(p);
-    if (!missing.length) { out.textContent = '✅ 모든 스티커 팩이 준비되어 있어요.'; return; }
-    btn.disabled = true;
-    let failed = 0;
-    let stop = false;
-    for (let i = 0; i < missing.length && !stop; i++) {
-      const p = missing[i];
-      out.textContent = `${p.emoji} ${p.name} 그리는 중… (${i + 1}/${missing.length})`;
-      try { await generateStickerSheet(p); } catch (err) {
-        failed += 1;
-        if (err instanceof FriendlyError && !err.retry) { out.textContent = `❌ ${err.message} ${err.detail || ''}`; stop = true; }
-      }
-      await renderStickerAdmin();
-      renderUsage();
-    }
-    btn.disabled = false;
-    if (!stop) out.textContent = failed ? `⚠️ ${failed}개는 그리지 못했어요. 다시 눌러 주세요.` : '✅ 스티커 팩을 모두 만들었어요!';
-  });
-
-  /* ── 선생님 설정: 꾸미기 배경 미리 만들기 ── */
-  let frameAdminUrls = [];
   async function renderFrameAdmin() {
-    frameAdminUrls.forEach((u) => URL.revokeObjectURL(u));
-    frameAdminUrls = [];
+    adminUrls.forEach((u) => URL.revokeObjectURL(u));
+    adminUrls = [];
     const grid = $('#frame-admin');
     grid.textContent = '';
+    const custom = await listCustomFrames();
     for (const t of THEMES) {
-      const tile = document.createElement('div');
-      tile.className = 'frame-tile';
-      const thumb = document.createElement('div');
-      thumb.className = 'ft-thumb';
+      const base = builtinFrame(t.id);
+      const mine = custom.filter((c) => c.theme === t.id);
+      const thumb = adminTile(grid, {
+        thumbClass: 'ft-thumb',
+        name: `${t.emoji || ''} ${t.name}`,
+        countText: `기본 ${base ? 1 : 0}장${mine.length ? ` · 추가 ${mine.length}장` : ''}`,
+        extra: mine.length,
+        onMake: (btn) => runMake(btn, () => generateFrame(t), renderFrameAdmin),
+        onClear: async () => {
+          if (!window.confirm(`“${t.name}”에 AI로 추가한 배경 ${mine.length}장을 지울까요? (기본 배경은 그대로 있어요)`)) return;
+          await clearCustomFrames(t.id);
+          renderFrameAdmin();
+        },
+      });
       thumb.style.setProperty('--c', t.color || '#eee');
-      thumb.textContent = t.emoji || '✨';
-      const nm = document.createElement('span');
-      nm.className = 'nm';
-      nm.textContent = t.name;
-      const btn = document.createElement('button');
-      btn.className = 'pill small';
-      btn.type = 'button';
-      btn.textContent = '그리기';
-      btn.addEventListener('click', () => drawFrameFromSettings(t, btn));
-      tile.append(thumb, nm, btn);
-      grid.append(tile);
-      const blob = await getFrame(t.id);
-      if (blob) {
-        const url = URL.createObjectURL(blob);
-        frameAdminUrls.push(url);
-        const img = document.createElement('img');
-        img.src = url;
-        img.alt = t.name;
-        thumb.textContent = '';
-        thumb.append(img);
-        btn.textContent = '다시 그리기';
-      }
+      const latest = mine.length ? URL.createObjectURL(mine[mine.length - 1].blob) : base;
+      if (mine.length) adminUrls.push(latest);
+      if (latest) addThumb(thumb, latest); else thumb.textContent = t.emoji || '✨';
     }
   }
 
-  async function drawFrameFromSettings(theme, btn) {
+  async function runMake(btn, job, rerender) {
     if (!collectSettings()) return;
     if (!settings.apiKey) { toast('API 키를 먼저 넣어 주세요.'); return; }
     btn.disabled = true;
-    btn.textContent = '그리는 중…';
+    btn.textContent = 'AI가 그리는 중…';
     try {
-      await generateFrame(theme);
-      await renderFrameAdmin();
+      await job();
+      await rerender();
+      toast('✅ 추가했어요! 학생 꾸미기 화면에 바로 나와요.');
     } catch (err) {
       btn.disabled = false;
       btn.textContent = '다시 시도';
-      toast(err instanceof FriendlyError ? `${err.message} ${err.detail || ''}` : '배경을 그리지 못했어요.', 5000);
+      toast(err instanceof FriendlyError ? `${err.message} ${err.detail || ''}` : '그리지 못했어요.', 5000);
     }
     renderUsage();
   }
-
-  $('#btn-frames-all').addEventListener('click', async () => {
-    if (!collectSettings()) return;
-    if (!settings.apiKey) { toast('API 키를 먼저 넣어 주세요.'); return; }
-    const out = $('#frames-progress');
-    const btn = $('#btn-frames-all');
-    const missing = [];
-    for (const t of THEMES) if (!(await getFrame(t.id))) missing.push(t);
-    if (!missing.length) { out.textContent = '✅ 모든 배경이 준비되어 있어요.'; return; }
-    btn.disabled = true;
-    let done = 0;
-    let failed = 0;
-    for (const t of missing) {
-      out.textContent = `${t.emoji} ${t.name} 그리는 중… (${done + 1}/${missing.length})`;
-      try { await generateFrame(t); } catch (err) {
-        failed += 1;
-        if (err instanceof FriendlyError && !err.retry) { out.textContent = `❌ ${err.message} ${err.detail || ''}`; break; }
-      }
-      done += 1;
-      await renderFrameAdmin();
-      renderUsage();
-    }
-    btn.disabled = false;
-    if (!out.textContent.startsWith('❌')) out.textContent = failed ? `⚠️ ${failed}개는 그리지 못했어요. 다시 눌러 주세요.` : '✅ 배경을 모두 만들었어요!';
-  });
 
   /* ───────────── 비밀번호 ───────────── */
   let pinEntry = '';
@@ -1740,10 +1714,7 @@
     $('#set-pin').value = settings.pin;
     $('#set-paper').value = settings.paper;
     $('#set-printmode').value = settings.printMode;
-    $('#frames-progress').textContent = '';
-    renderFrameAdmin();
-    renderStickerAdmin();
-    $('#stickers-progress').textContent = '';
+    renderFrameAdmin().then(renderStickerAdmin);
     $('#key-test-result').textContent = '';
     $('#key-test-result').className = 'small';
     renderUsage();

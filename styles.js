@@ -112,7 +112,8 @@ window.PROMPT_RULES = [
 
 /*
  * 🖼️ 인쇄 전 "꾸미기" 배경 테마
- * AI가 테마마다 한 번만 그리고 아이패드에 보관해 다시 씁니다. (선생님 설정에서 미리 만들기 가능)
+ * 기본 배경은 assets/frames/ 폴더에 미리 만들어 들어 있어요 (AI 호출 없음).
+ * 선생님 설정의 "+ 더 만들기"를 누르면 AI가 같은 테마로 새 배경을 그려 이 아이패드에 추가합니다.
  * - prompt: 가장자리에 그릴 장식 (영어)
  */
 window.FRAME_THEMES = [
@@ -144,19 +145,27 @@ window.FRAME_RULES = [
 
 /*
  * ⭐ 꾸미기 스티커
- * - STICKER_PACKS: AI가 한 번에 9개씩 그려 주는 스티커 팩 (투명 배경 → 자동으로 하나씩 잘라 씀)
- *   팩마다 한 번만 그리고 아이패드에 보관합니다. 선생님 설정에서 미리 만들거나 더 만들 수 있어요.
+ * - STICKER_PACKS: 스티커 팩. 기본 스티커는 assets/ 폴더에 미리 만들어 들어 있어요 (AI 호출 없음).
+ *   선생님 설정의 "+ 더 만들기"를 누르면 AI가 prompts를 번갈아 써서 9개씩 더 그려 이 아이패드에 보관합니다.
  * - STICKER_EMOJIS / STICKER_WORDS: AI 없이 바로 쓰는 기본 스티커 (무료)
  */
 window.STICKER_PACKS = [
-  { id: 'sweets', emoji: '🍰', name: '달콤 간식',
-    prompt: 'smiling desserts and snacks with happy faces - a strawberry, a donut, an ice cream cone, a cupcake, a macaron, a lollipop, a pudding, a cookie and a slice of watermelon' },
-  { id: 'sparkle', emoji: '✨', name: '반짝 장식',
-    prompt: 'glittery decorations - a shiny gold star, a pink heart, a satin ribbon bow, a tiny crown, a rainbow, a gemstone, a butterfly, a flower and a shooting star' },
-  { id: 'school', emoji: '🎒', name: '학교 생활',
-    prompt: 'school supplies with happy faces - a pencil, a notebook, a backpack, a ruler, a crayon, a gold medal, a trophy, an apple and a globe' },
-  { id: 'winter', emoji: '⛄', name: '겨울 축제',
-    prompt: 'cozy winter holiday items - a smiling snowman, a gingerbread cookie, knitted mittens, a little Christmas tree, a gift box, a candy cane, a baby reindeer, a snowflake and a cup of hot cocoa' },
+  { id: 'sweets', emoji: '🍰', name: '달콤 간식', prompts: [
+    'smiling desserts and snacks with happy faces - a strawberry, a donut, an ice cream cone, a cupcake, a macaron, a lollipop, a pudding, a cookie and a slice of watermelon',
+    'smiling treats with happy faces - a slice of strawberry cake, a cup of bubble tea, a croissant, a cotton candy, a pancake stack, a pair of cherries, a chocolate bar, a peach and a popsicle',
+  ] },
+  { id: 'sparkle', emoji: '✨', name: '반짝 장식', prompts: [
+    'glittery decorations - a shiny gold star, a pink heart, a satin ribbon bow, a tiny crown, a rainbow, a gemstone, a butterfly, a flower and a shooting star',
+    'glittery decorations - a crescent moon, a four-leaf clover, a bunch of balloons, a music note, a magic wand, a soap bubble, a smiling sun, a fluffy cloud and a pearl',
+  ] },
+  { id: 'school', emoji: '🎒', name: '학교 생활', prompts: [
+    'school supplies with happy faces - a pencil, a notebook, a backpack, a ruler, a crayon, a gold medal, a trophy, an apple and a globe',
+    'school life items with happy faces - a paint palette, a soccer ball, a stack of books, a pencil case, a calculator, a microscope, a magnifying glass, an alarm clock and a pair of safety scissors',
+  ] },
+  { id: 'winter', emoji: '⛄', name: '겨울 축제', prompts: [
+    'cozy winter holiday items - a smiling snowman, a gingerbread cookie, knitted mittens, a little Christmas tree, a gift box, a candy cane, a baby reindeer, a snowflake and a cup of hot cocoa',
+    'cozy winter items - a penguin chick in earmuffs, a knitted beanie, a snow globe, an ice skate, a polar bear cub, a wooden sled, a star ornament, a golden bell and a candle',
+  ] },
 ];
 
 window.STICKER_RULES = [

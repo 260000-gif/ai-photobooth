@@ -257,22 +257,14 @@
             </select>
           </label>
         </div>
-        <p class="small muted">꾸미기 배경은 AI가 테마마다 한 번만 그리고 이 아이패드에 보관해 계속 다시 써요. 행사 전에 미리 만들어 두면 학생들이 기다리지 않고, 비용도 테마 수만큼만 들어요. (세로·가로 사진은 배경을 따로 만들어요)</p>
+        <p class="small muted">꾸미기 배경 8가지(세로·가로)는 앱에 <b>미리 만들어 들어 있어서</b> 학생들이 쓸 때 AI 비용이 들지 않아요. 더 다양하게 하고 싶을 때만 <b>+ 더 만들기</b>를 누르세요. AI가 새 배경을 그려 이 아이패드에 추가해요. (지금 사진 방향용으로 만들어져요)</p>
         <div class="frame-admin" id="frame-admin"></div>
-        <div class="row left">
-          <button class="pill" id="btn-frames-all" type="button">✨ 없는 배경 모두 미리 만들기</button>
-          <span class="small" id="frames-progress"></span>
-        </div>
       </fieldset>
 
       <fieldset>
-        <legend>AI 스티커 팩</legend>
-        <p class="small muted">AI가 팩마다 스티커 9개를 그려서 하나씩 잘라 보관해요. 미리 만들어 두면 학생들이 바로 쓸 수 있어요. “더 만들기”를 누르면 같은 팩에 9개씩 더 생겨요. (이모지·글씨 스티커는 AI 없이 바로 쓸 수 있어요)</p>
+        <legend>스티커 팩</legend>
+        <p class="small muted">스티커 72개(팩마다 18개)와 이모지·글씨 스티커가 <b>미리 들어 있어요.</b> 학생들이 쓸 때는 AI를 부르지 않아요. <b>+ 더 만들기</b>를 누를 때만 AI가 9개를 새로 그려 이 아이패드에 추가해요.</p>
         <div class="frame-admin" id="sticker-admin"></div>
-        <div class="row left">
-          <button class="pill" id="btn-stickers-all" type="button">✨ 없는 스티커 팩 모두 만들기</button>
-          <span class="small" id="stickers-progress"></span>
-        </div>
       </fieldset>
 
       <fieldset>
@@ -337,6 +329,7 @@
 <div class="toast" id="toast" hidden></div>
 <div id="print-area"><img id="print-img" alt=""></div>
 
+<script src="assets/manifest.js"></script>
 <script src="styles.js"></script>
 <script src="app.js"></script>
 </body>
