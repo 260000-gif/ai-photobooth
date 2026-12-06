@@ -91,3 +91,35 @@ window.PROMPT_RULES = [
   'The result must be wholesome, friendly and appropriate for an elementary school.',
   'Do not add any text, letters, logos or watermarks.',
 ].join(' ');
+
+/*
+ * 🖼️ 인쇄 전 "꾸미기" 배경 테마
+ * AI가 테마마다 한 번만 그리고 아이패드에 보관해 다시 씁니다. (선생님 설정에서 미리 만들기 가능)
+ * - prompt: 가장자리에 그릴 장식 (영어)
+ */
+window.FRAME_THEMES = [
+  { id: 'blossom', emoji: '🌸', name: '벚꽃 봄', color: '#FFD6E2',
+    prompt: 'pink cherry blossom branches, drifting petals, little songbirds and pastel spring flowers' },
+  { id: 'ocean', emoji: '🌊', name: '여름 바다', color: '#BFE8FF',
+    prompt: 'sparkling turquoise waves, seashells, starfish, palm leaves, a smiling sun and tiny tropical fish' },
+  { id: 'autumn', emoji: '🍁', name: '가을 숲', color: '#FFD9AE',
+    prompt: 'red and golden maple leaves, acorns, cute mushrooms and a cozy autumn forest' },
+  { id: 'snow', emoji: '❄️', name: '겨울 눈꽃', color: '#DCEBFF',
+    prompt: 'sparkling snowflakes, cute snowmen, knitted mittens and soft snowy hills' },
+  { id: 'space', emoji: '🪐', name: '우주 별빛', color: '#CFC8FF',
+    prompt: 'colorful planets, twinkling stars, comets, a little rocket and a deep blue galaxy' },
+  { id: 'party', emoji: '🎈', name: '무지개 파티', color: '#FFE89E',
+    prompt: 'rainbows, colorful balloons, confetti, streamers and party stars' },
+  { id: 'christmas', emoji: '🎄', name: '크리스마스', color: '#CDEFCB',
+    prompt: 'Christmas trees, holly leaves, red ribbons, gift boxes, candy canes and twinkling lights' },
+  { id: 'school', emoji: '✏️', name: '우리 학교', color: '#FFF1B8',
+    prompt: "cute crayon doodles of pencils, notebooks, rulers, stars, hearts and a little school building, drawn like children's crayon art on paper" },
+];
+
+/* 모든 꾸미기 배경에 공통으로 붙는 지시문 (가운데는 사진이 올라가므로 비워 두기) */
+window.FRAME_RULES = [
+  'Arrange the decorations mainly along the four edges and corners like a festive border.',
+  'Keep the large central area calm and simple with a soft, light background, because a photo will be placed over the center.',
+  'Cute, colorful, high-quality illustration that children will love, wholesome and cheerful.',
+  'Absolutely no text, letters, numbers, logos, watermarks or people.',
+].join(' ');

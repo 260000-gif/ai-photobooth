@@ -16,6 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
   <link rel="stylesheet" href="style.css">
+  <style id="page-style">@page { size: 100mm 148mm; margin: 0; }</style>
 </head>
 <body>
 <main id="app">
@@ -112,10 +113,37 @@
       <h2>짜잔! 완성!</h2>
       <p class="muted" id="result-note"></p>
       <div class="result-actions">
-        <button class="act" id="btn-share">📤 저장 · 보내기</button>
-        <button class="act" id="btn-print">🖨️ 인쇄하기</button>
+        <button class="act primary" id="btn-decorate">✨ 꾸미고 인쇄하기</button>
         <button class="act" id="btn-again">🎨 다른 그림으로</button>
-        <button class="act primary" id="btn-home">📸 처음으로</button>
+        <button class="act" id="btn-share">📤 저장 · 보내기</button>
+        <button class="act" id="btn-home">📸 처음으로</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ⑦ 꾸미기 · 인쇄 -->
+  <section class="screen" id="s-decorate">
+    <div class="card-stage">
+      <img id="card-img" alt="인쇄될 사진 미리보기">
+      <div class="deco-busy" id="deco-busy" hidden>
+        <div class="spinner" aria-hidden="true"></div>
+        <p id="deco-busy-msg"></p>
+      </div>
+    </div>
+    <div class="deco-side">
+      <h2>예쁘게 꾸며 볼까요?</h2>
+      <p class="step">① 배경 고르기</p>
+      <div class="theme-grid" id="theme-grid"></div>
+      <p class="step">② 한마디 쓰기 <span class="muted">(안 써도 돼요)</span></p>
+      <input type="text" id="deco-message" maxlength="20" placeholder="예: 우리 반 최고! ❤️" enterkeyhint="done" autocomplete="off">
+      <div class="deco-actions">
+        <button class="act primary" id="btn-deco-print">🖨️ 인쇄하기</button>
+        <button class="act" id="btn-deco-share">📤 보내기</button>
+      </div>
+      <p class="small muted" id="print-hint">인쇄하기 → 공유 메뉴에서 ‘프린트’ → ‘Canon SELPHY CP1500’을 고르세요.</p>
+      <div class="row tight left">
+        <button class="pill" id="btn-deco-back">← 결과로</button>
+        <button class="pill" id="btn-deco-home">📸 처음으로</button>
       </div>
     </div>
   </section>
@@ -189,6 +217,31 @@
           </label>
         </div>
         <label class="check"><input type="checkbox" id="set-autosave"> 완성된 사진을 이 아이패드의 갤러리에 자동 보관</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>인쇄 · 꾸미기 (캐논 SELPHY CP1500)</legend>
+        <div class="grid2">
+          <label>용지
+            <select id="set-paper">
+              <option value="postcard">엽서 100×148mm (추천)</option>
+              <option value="l">L판 89×119mm</option>
+              <option value="card">카드 54×86mm</option>
+            </select>
+          </label>
+          <label>인쇄 방법
+            <select id="set-printmode">
+              <option value="share">공유 메뉴 → 프린트 (추천)</option>
+              <option value="dialog">바로 인쇄 창 열기</option>
+            </select>
+          </label>
+        </div>
+        <p class="small muted">꾸미기 배경은 AI가 테마마다 한 번만 그리고 이 아이패드에 보관해 계속 다시 써요. 행사 전에 미리 만들어 두면 학생들이 기다리지 않고, 비용도 테마 수만큼만 들어요. (세로·가로 사진은 배경을 따로 만들어요)</p>
+        <div class="frame-admin" id="frame-admin"></div>
+        <div class="row left">
+          <button class="pill" id="btn-frames-all" type="button">✨ 없는 배경 모두 미리 만들기</button>
+          <span class="small" id="frames-progress"></span>
+        </div>
       </fieldset>
 
       <fieldset>

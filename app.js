@@ -21,6 +21,8 @@
     idleSeconds: 90,
     autoSave: true,
     pin: '',
+    paper: 'postcard',
+    printMode: 'share',
   };
   const SETTINGS_KEY = 'aiPhotoBooth.settings.v1';
   const USAGE_KEY = 'aiPhotoBooth.usage.v1';
@@ -40,11 +42,11 @@
   }
   function getUsage() {
     const u = readJSON(USAGE_KEY, null);
-    return u && u.date === todayStr() ? u : { date: todayStr(), count: 0, tokens: 0 };
+    return u && u.date === todayStr() ? { frames: 0, ...u } : { date: todayStr(), count: 0, frames: 0, tokens: 0 };
   }
-  function addUsage(tokens) {
+  function addUsage(tokens, kind = 'photo') {
     const u = getUsage();
-    u.count += 1;
+    if (kind === 'frame') u.frames += 1; else u.count += 1;
     u.tokens += Number(tokens) || 0;
     writeJSON(USAGE_KEY, u);
   }
@@ -60,6 +62,12 @@
     resultUrl: '',
     framedBlob: null,
     framedUrl: '',
+    rawBlob: null,
+    galleryId: '',
+    theme: 'plain',
+    message: '',
+    cardBlob: null,
+    cardUrl: '',
     shooting: false,
   };
 
@@ -78,12 +86,17 @@
   }
 
   function clearSession() {
-    for (const k of ['photoUrl', 'resultUrl', 'framedUrl']) {
+    for (const k of ['photoUrl', 'resultUrl', 'framedUrl', 'cardUrl']) {
       if (state[k]) URL.revokeObjectURL(state[k]);
       state[k] = '';
     }
     state.photoBlob = null;
     state.framedBlob = null;
+    state.rawBlob = null;
+    state.cardBlob = null;
+    state.galleryId = '';
+    state.theme = 'plain';
+    state.message = '';
     state.style = null;
   }
 
@@ -95,7 +108,7 @@
     if (!$('#pin-modal').hidden || !$('#viewer').hidden) return;
     idleTimer = setTimeout(goHome, Math.max(20, Number(settings.idleSeconds) || 90) * 1000);
   }
-  ['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, resetIdle, { passive: true }));
+  ['pointerdown', 'keydown', 'input'].forEach((ev) => document.addEventListener(ev, resetIdle, { passive: true }));
 
   function toast(msg, ms = 2600) {
     const t = $('#toast');
@@ -461,14 +474,19 @@
       if (state.resultUrl) URL.revokeObjectURL(state.resultUrl);
       if (state.framedUrl) URL.revokeObjectURL(state.framedUrl);
       state.resultUrl = URL.createObjectURL(raw);
+      state.rawBlob = raw;
+      state.cardBlob = null;
       state.framedBlob = framed;
       state.framedUrl = URL.createObjectURL(framed);
       $('#result-img').src = state.framedUrl;
       $('#result-note').textContent = `${style.emoji || ''} ${style.name} 스타일로 변신했어요.`;
       stopLoading();
       show('result');
+      state.galleryId = '';
       if (settings.autoSave) {
-        dbPut({ id: `${Date.now()}`, createdAt: Date.now(), styleName: style.name, framed, raw })
+        const id = `${Date.now()}`;
+        dbPut({ id, createdAt: Date.now(), styleName: style.name, framed, raw })
+          .then(() => { state.galleryId = id; })
           .catch(() => toast('보관함이 가득 찼어요. 선생님께 알려 주세요.'));
       }
     } catch (err) {
@@ -560,16 +578,8 @@
     }
   }
 
-  async function printBlob(blob) {
-    const img = $('#print-img');
-    const url = URL.createObjectURL(blob);
-    await new Promise((r) => { img.onload = r; img.onerror = r; img.src = url; });
-    window.print();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-  }
-
   $('#btn-share').addEventListener('click', () => state.framedBlob && shareBlobs([state.framedBlob]));
-  $('#btn-print').addEventListener('click', () => state.framedBlob && printBlob(state.framedBlob));
+  $('#btn-decorate').addEventListener('click', () => openDecorate());
   $('#btn-again').addEventListener('click', () => showStyles());
   $('#btn-home').addEventListener('click', goHome);
 
@@ -578,29 +588,35 @@
   function db() {
     if (!dbPromise) {
       dbPromise = new Promise((resolve, reject) => {
-        const req = indexedDB.open('aiPhotoBooth', 1);
-        req.onupgradeneeded = () => req.result.createObjectStore('results', { keyPath: 'id' });
+        const req = indexedDB.open('aiPhotoBooth', 2);
+        req.onupgradeneeded = () => {
+          const d = req.result;
+          if (!d.objectStoreNames.contains('results')) d.createObjectStore('results', { keyPath: 'id' });
+          if (!d.objectStoreNames.contains('frames')) d.createObjectStore('frames', { keyPath: 'key' });
+        };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
       });
     }
     return dbPromise;
   }
-  async function dbRun(mode, fn) {
+  async function dbRun(storeName, mode, fn) {
     const d = await db();
     return new Promise((resolve, reject) => {
-      const tx = d.transaction('results', mode);
-      const store = tx.objectStore('results');
+      const tx = d.transaction(storeName, mode);
+      const store = tx.objectStore(storeName);
       const req = fn(store);
       tx.oncomplete = () => resolve(req && req.result);
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error);
     });
   }
-  const dbPut = (item) => dbRun('readwrite', (s) => s.put(item));
-  const dbAll = () => dbRun('readonly', (s) => s.getAll());
-  const dbDelete = (id) => dbRun('readwrite', (s) => s.delete(id));
-  const dbClear = () => dbRun('readwrite', (s) => s.clear());
+  const dbPut = (item) => dbRun('results', 'readwrite', (s) => s.put(item));
+  const dbGet = (id) => dbRun('results', 'readonly', (s) => s.get(id));
+  const dbAll = () => dbRun('results', 'readonly', (s) => s.getAll());
+  const dbDelete = (id) => dbRun('results', 'readwrite', (s) => s.delete(id));
+  const dbClear = () => dbRun('results', 'readwrite', (s) => s.clear());
+  const bestImage = (item) => item.card || item.framed;
 
   let galleryUrls = [];
   let galleryItems = [];
@@ -620,7 +636,7 @@
     $('#gallery-count').textContent = `${galleryItems.length}장`;
     $('#gallery-empty').hidden = galleryItems.length > 0;
     for (const item of galleryItems) {
-      const url = URL.createObjectURL(item.framed);
+      const url = URL.createObjectURL(bestImage(item));
       galleryUrls.push(url);
       const b = document.createElement('button');
       const img = document.createElement('img');
@@ -644,7 +660,7 @@
   $('#btn-gallery-close').addEventListener('click', () => openSettings());
   $('#btn-share-all').addEventListener('click', async () => {
     if (!galleryItems.length) return;
-    await shareBlobs(galleryItems.map((i) => i.framed));
+    await shareBlobs(galleryItems.map(bestImage));
   });
   $('#btn-delete-all').addEventListener('click', async () => {
     if (!galleryItems.length) return;
@@ -653,13 +669,414 @@
     openGallery();
   });
   $('#viewer-close').addEventListener('click', () => { $('#viewer').hidden = true; });
-  $('#viewer-share').addEventListener('click', () => viewing && shareBlobs([viewing.framed]));
-  $('#viewer-print').addEventListener('click', () => viewing && printBlob(viewing.framed));
+  $('#viewer-share').addEventListener('click', () => viewing && shareBlobs([bestImage(viewing)]));
+  $('#viewer-print').addEventListener('click', () => viewing && printImage(bestImage(viewing)));
   $('#viewer-delete').addEventListener('click', async () => {
     if (!viewing || !window.confirm('이 사진을 지울까요?')) return;
     await dbDelete(viewing.id);
     $('#viewer').hidden = true;
     openGallery();
+  });
+
+  /* ───────────── 꾸미기 + 인쇄 (캐논 SELPHY CP1500) ───────────── */
+  const THEMES = window.FRAME_THEMES || [];
+  const FRAME_RULES = window.FRAME_RULES || '';
+  const PLAIN = { id: 'plain', emoji: '🤍', name: '기본', color: '#fffdf8' };
+
+  /* SELPHY 용지 크기 (300dpi로 그림) */
+  const PAPERS = {
+    postcard: [100, 148], // 엽서 (KP-108IN / RP-108)
+    l: [89, 119], // L판 (KL-36IP)
+    card: [54, 86], // 카드 (KC-36IP)
+  };
+  function paperInfo() {
+    const [a, b] = PAPERS[settings.paper] || PAPERS.postcard;
+    const land = settings.orientation === 'landscape';
+    const wmm = land ? b : a;
+    const hmm = land ? a : b;
+    const px = (mm) => Math.round((mm / 25.4) * 300);
+    return { wmm, hmm, W: px(wmm), H: px(hmm) };
+  }
+
+  /* 배경 그림 보관 (테마 + 사진 방향마다 한 장) */
+  const frameKey = (id) => `${id}:${settings.orientation}`;
+  const getFrame = (id) => dbRun('frames', 'readonly', (s) => s.get(frameKey(id)))
+    .then((r) => (r && r.blob) || null).catch(() => null);
+  const putFrame = (id, blob) => dbRun('frames', 'readwrite', (s) => s.put({ key: frameKey(id), blob, createdAt: Date.now() }));
+
+  const drawing = new Map(); // 같은 배경을 동시에 두 번 그리지 않게
+
+  /* GPT로 꾸미기 배경 그리기 → 보관함에 저장 */
+  function generateFrame(theme) {
+    const key = frameKey(theme.id);
+    if (drawing.has(key)) return drawing.get(key);
+    const land = settings.orientation === 'landscape';
+    const job = (async () => {
+      const ctrl = new AbortController();
+      const timeout = setTimeout(() => ctrl.abort(), 180000);
+      try {
+        let res;
+        try {
+          res = await fetch(`${API}/images/generations`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${settings.apiKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: settings.model,
+              prompt: `Decorative background artwork for a printed photo card in ${land ? 'landscape' : 'portrait'} orientation, featuring ${theme.prompt}. ${FRAME_RULES}`,
+              size: land ? '1536x1024' : '1024x1536',
+              quality: settings.quality,
+              output_format: 'jpeg',
+              n: 1,
+            }),
+            signal: ctrl.signal,
+          });
+        } catch (err) {
+          if (err.name === 'AbortError') throw new FriendlyError('배경 그리기가 너무 오래 걸려요.', '3분 시간 초과');
+          throw new FriendlyError('인터넷 연결을 확인해 주세요.', String(err && err.message));
+        }
+        const body = await res.json().catch(() => null);
+        if (!res.ok) throw explainApiError(res.status, body);
+        const b64 = body && body.data && body.data[0] && body.data[0].b64_json;
+        if (!b64) throw new FriendlyError('AI가 배경을 돌려주지 않았어요.', '응답에 이미지 없음');
+        addUsage(body.usage && body.usage.total_tokens, 'frame');
+        const blob = b64ToBlob(b64, `image/${body.output_format || 'jpeg'}`);
+        await putFrame(theme.id, blob).catch(() => {});
+        return blob;
+      } finally {
+        clearTimeout(timeout);
+        drawing.delete(key);
+      }
+    })();
+    drawing.set(key, job);
+    return job;
+  }
+
+  /* ── 인쇄용 카드 그리기 ── */
+  function roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+  function drawCover(ctx, img, W, H) {
+    const s = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+    const w = img.naturalWidth * s;
+    const h = img.naturalHeight * s;
+    ctx.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+  }
+  /* AI 없이 쓰는 기본 배경: 크림색 + 색종이 조각 */
+  function drawPlain(ctx, W, H) {
+    ctx.fillStyle = '#fff8ec';
+    ctx.fillRect(0, 0, W, H);
+    const colors = ['#e8412c', '#ffc93c', '#7fd3f7', '#9ed98a', '#b6b3f5', '#ffb8d9'];
+    let seed = 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const unit = Math.min(W, H);
+    for (let i = 0; i < 90; i++) {
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.translate(rnd() * W, rnd() * H);
+      ctx.rotate(rnd() * Math.PI);
+      const sz = unit * (0.012 + rnd() * 0.02);
+      if (i % 3 === 0) { ctx.beginPath(); ctx.arc(0, 0, sz, 0, Math.PI * 2); ctx.fill(); } else ctx.fillRect(-sz, -sz / 3, sz * 2, sz * 0.66);
+      ctx.restore();
+    }
+  }
+  function fitFont(ctx, text, family, size, maxW, weight = '') {
+    let s = size;
+    for (; s > 12; s -= 2) {
+      ctx.font = `${weight} ${s}px ${family}`.trim();
+      if (ctx.measureText(text).width <= maxW) break;
+    }
+    return s;
+  }
+  const DISPLAY_FONT = 'Jua, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+  const BODY_FONT = '-apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+
+  async function composeCard({ photo, frame, message, styleName }) {
+    const { W, H } = paperInfo();
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d');
+    if (frame) drawCover(ctx, frame, W, H); else drawPlain(ctx, W, H);
+
+    // 사진 자리: 위쪽 여백 · 아래 글씨 칸을 빼고 남는 곳에 최대한 크게
+    const land = W > H;
+    const ratio = photo.naturalWidth / photo.naturalHeight;
+    const top = H * (land ? 0.075 : 0.065);
+    const textH = H * (land ? 0.19 : 0.16);
+    const bottom = H * 0.05;
+    const side = W * (land ? 0.1 : 0.085);
+    let ph = H - top - textH - bottom;
+    let pw = ph * ratio;
+    if (pw > W - side * 2) { pw = W - side * 2; ph = pw / ratio; }
+    const px = (W - pw) / 2;
+    const py = top;
+    const border = Math.round(Math.min(pw, ph) * 0.028);
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(34, 25, 43, .3)';
+    ctx.shadowBlur = border * 2.5;
+    ctx.shadowOffsetY = border * 0.7;
+    ctx.fillStyle = '#ffffff';
+    roundRectPath(ctx, px - border, py - border, pw + border * 2, ph + border * 2, border * 0.9);
+    ctx.fill();
+    ctx.restore();
+    ctx.drawImage(photo, px, py, pw, ph);
+
+    // 글씨 칸: 반투명 흰 리본 위에 한마디 / 사진관 이름 / 날짜
+    const lt = py + ph + border + H * 0.022;
+    const lh = H - bottom - lt;
+    const lw = Math.min(W * (land ? 0.62 : 0.84), W - side);
+    const lx = (W - lw) / 2;
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 253, 248, .9)';
+    ctx.shadowColor = 'rgba(34, 25, 43, .15)';
+    ctx.shadowBlur = lh * 0.12;
+    roundRectPath(ctx, lx, lt, lw, lh, lh * 0.32);
+    ctx.fill();
+    ctx.restore();
+
+    try { await document.fonts.load(`${Math.round(lh * 0.4)}px Jua`); } catch { /* 기본 글꼴 */ }
+    const d = new Date();
+    const date = `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
+    const title = settings.eventTitle || 'AI 사진관';
+    const main = message || title;
+    const sub = message ? `${title}  ·  ${date}` : `${date}  ·  ${styleName}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#22192b';
+    fitFont(ctx, main, DISPLAY_FONT, Math.round(lh * 0.38), lw * 0.9);
+    ctx.fillText(main, W / 2, lt + lh * 0.41);
+    ctx.fillStyle = '#8a7f93';
+    fitFont(ctx, sub, BODY_FONT, Math.round(lh * 0.19), lw * 0.9, '600');
+    ctx.fillText(sub, W / 2, lt + lh * 0.75);
+    return new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.93));
+  }
+
+  /* ── 꾸미기 화면 ── */
+  const deco = { photo: null, frame: null, token: 0, seq: 0 };
+  let decoRenderTimer = 0;
+
+  async function openDecorate() {
+    if (!state.rawBlob) return;
+    deco.photo = await loadImage(URL.createObjectURL(state.rawBlob), true);
+    $('#deco-message').value = state.message || '';
+    $('#print-hint').hidden = settings.printMode === 'dialog';
+    renderThemeChips();
+    show('decorate');
+    selectTheme(state.theme || 'plain');
+  }
+
+  function renderThemeChips() {
+    const wrap = $('#theme-grid');
+    wrap.textContent = '';
+    for (const t of [PLAIN, ...THEMES]) {
+      const b = document.createElement('button');
+      b.className = 'theme-chip';
+      b.dataset.id = t.id;
+      b.style.setProperty('--c', t.color || '#eee');
+      const em = document.createElement('span');
+      em.className = 'em';
+      em.textContent = t.emoji || '✨';
+      const nm = document.createElement('span');
+      nm.className = 'nm';
+      nm.textContent = t.name;
+      b.append(em, nm);
+      b.addEventListener('click', () => selectTheme(t.id));
+      wrap.append(b);
+      // 아직 안 그린 배경에는 "AI" 표시 (처음 고르면 그리느라 시간이 걸림)
+      if (t.id !== 'plain') getFrame(t.id).then((f) => b.classList.toggle('fresh', !f));
+    }
+  }
+
+  function setDecoBusy(on, msg = '') {
+    $('#deco-busy').hidden = !on;
+    $('#deco-busy-msg').textContent = msg;
+    $('#btn-deco-print').disabled = on;
+    $('#btn-deco-share').disabled = on;
+  }
+
+  async function selectTheme(id) {
+    state.theme = id;
+    const my = ++deco.token;
+    document.querySelectorAll('.theme-chip').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
+    setDecoBusy(false);
+    if (id === 'plain') { deco.frame = null; await renderCard(); return; }
+    const theme = THEMES.find((t) => t.id === id);
+    if (!theme) return;
+    let blob = await getFrame(id);
+    if (!blob) {
+      setDecoBusy(true, `${theme.emoji || ''} ${theme.name} 배경을 AI가 그리고 있어요… (20~60초)`);
+      try {
+        blob = await generateFrame(theme);
+        const chip = document.querySelector(`.theme-chip[data-id="${id}"]`);
+        if (chip) chip.classList.remove('fresh');
+      } catch (err) {
+        if (my !== deco.token) return;
+        setDecoBusy(false);
+        toast(err instanceof FriendlyError ? err.message : '배경을 그리지 못했어요.', 4000);
+        selectTheme('plain');
+        return;
+      }
+    }
+    if (my !== deco.token) return; // 그 사이 다른 배경을 골랐으면 무시
+    deco.frame = await loadImage(URL.createObjectURL(blob), true);
+    setDecoBusy(false);
+    await renderCard();
+  }
+
+  async function renderCard() {
+    if (!deco.photo) return;
+    const seq = ++deco.seq;
+    const blob = await composeCard({
+      photo: deco.photo,
+      frame: deco.frame,
+      message: state.message,
+      styleName: state.style ? state.style.name : '',
+    });
+    if (seq !== deco.seq || !blob) return;
+    state.cardBlob = blob;
+    if (state.cardUrl) URL.revokeObjectURL(state.cardUrl);
+    state.cardUrl = URL.createObjectURL(blob);
+    $('#card-img').src = state.cardUrl;
+  }
+
+  $('#deco-message').addEventListener('input', (e) => {
+    state.message = e.target.value.trim();
+    clearTimeout(decoRenderTimer);
+    decoRenderTimer = setTimeout(renderCard, 300);
+  });
+  $('#deco-message').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+
+  /* 꾸민 카드를 보관함 사진에 덧붙여 저장 */
+  async function saveCard() {
+    if (!settings.autoSave || !state.galleryId || !state.cardBlob) return;
+    try {
+      const item = await dbGet(state.galleryId);
+      if (item) { item.card = state.cardBlob; await dbPut(item); }
+    } catch { /* 저장 실패해도 인쇄는 계속 */ }
+  }
+
+  /* 인쇄: 아이패드는 공유 메뉴 → 프린트(AirPrint)가 사진 인쇄에 가장 안정적 */
+  function printImage(blob) {
+    if (!blob) return;
+    if (settings.printMode !== 'dialog') {
+      const file = new File([blob], fileName('AI사진관_인쇄'), { type: 'image/jpeg' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file] }).catch((err) => {
+          if (err.name !== 'AbortError') toast('공유 메뉴를 열 수 없어요. 설정에서 인쇄 방법을 “바로 인쇄 창”으로 바꿔 보세요.', 5000);
+        });
+        return;
+      }
+    }
+    // 인쇄 창: 용지 크기에 딱 맞게, 여백 없이
+    const { wmm, hmm } = paperInfo();
+    $('#page-style').textContent = `@page { size: ${wmm}mm ${hmm}mm; margin: 0; }`;
+    const img = $('#print-img');
+    const url = URL.createObjectURL(blob);
+    img.onload = () => {
+      window.print();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    };
+    img.src = url;
+  }
+
+  $('#btn-deco-print').addEventListener('click', () => {
+    if (!state.cardBlob) return;
+    printImage(state.cardBlob);
+    saveCard();
+  });
+  $('#btn-deco-share').addEventListener('click', () => {
+    if (!state.cardBlob) return;
+    shareBlobs([state.cardBlob]);
+    saveCard();
+  });
+  $('#btn-deco-back').addEventListener('click', () => show('result'));
+  $('#btn-deco-home').addEventListener('click', goHome);
+
+  /* ── 선생님 설정: 꾸미기 배경 미리 만들기 ── */
+  let frameAdminUrls = [];
+  async function renderFrameAdmin() {
+    frameAdminUrls.forEach((u) => URL.revokeObjectURL(u));
+    frameAdminUrls = [];
+    const grid = $('#frame-admin');
+    grid.textContent = '';
+    for (const t of THEMES) {
+      const tile = document.createElement('div');
+      tile.className = 'frame-tile';
+      const thumb = document.createElement('div');
+      thumb.className = 'ft-thumb';
+      thumb.style.setProperty('--c', t.color || '#eee');
+      thumb.textContent = t.emoji || '✨';
+      const nm = document.createElement('span');
+      nm.className = 'nm';
+      nm.textContent = t.name;
+      const btn = document.createElement('button');
+      btn.className = 'pill small';
+      btn.type = 'button';
+      btn.textContent = '그리기';
+      btn.addEventListener('click', () => drawFrameFromSettings(t, btn));
+      tile.append(thumb, nm, btn);
+      grid.append(tile);
+      const blob = await getFrame(t.id);
+      if (blob) {
+        const url = URL.createObjectURL(blob);
+        frameAdminUrls.push(url);
+        const img = document.createElement('img');
+        img.src = url;
+        img.alt = t.name;
+        thumb.textContent = '';
+        thumb.append(img);
+        btn.textContent = '다시 그리기';
+      }
+    }
+  }
+
+  async function drawFrameFromSettings(theme, btn) {
+    if (!collectSettings()) return;
+    if (!settings.apiKey) { toast('API 키를 먼저 넣어 주세요.'); return; }
+    btn.disabled = true;
+    btn.textContent = '그리는 중…';
+    try {
+      await generateFrame(theme);
+      await renderFrameAdmin();
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = '다시 시도';
+      toast(err instanceof FriendlyError ? `${err.message} ${err.detail || ''}` : '배경을 그리지 못했어요.', 5000);
+    }
+    renderUsage();
+  }
+
+  $('#btn-frames-all').addEventListener('click', async () => {
+    if (!collectSettings()) return;
+    if (!settings.apiKey) { toast('API 키를 먼저 넣어 주세요.'); return; }
+    const out = $('#frames-progress');
+    const btn = $('#btn-frames-all');
+    const missing = [];
+    for (const t of THEMES) if (!(await getFrame(t.id))) missing.push(t);
+    if (!missing.length) { out.textContent = '✅ 모든 배경이 준비되어 있어요.'; return; }
+    btn.disabled = true;
+    let done = 0;
+    let failed = 0;
+    for (const t of missing) {
+      out.textContent = `${t.emoji} ${t.name} 그리는 중… (${done + 1}/${missing.length})`;
+      try { await generateFrame(t); } catch (err) {
+        failed += 1;
+        if (err instanceof FriendlyError && !err.retry) { out.textContent = `❌ ${err.message} ${err.detail || ''}`; break; }
+      }
+      done += 1;
+      await renderFrameAdmin();
+      renderUsage();
+    }
+    btn.disabled = false;
+    if (!out.textContent.startsWith('❌')) out.textContent = failed ? `⚠️ ${failed}개는 그리지 못했어요. 다시 눌러 주세요.` : '✅ 배경을 모두 만들었어요!';
   });
 
   /* ───────────── 비밀번호 ───────────── */
@@ -732,6 +1149,10 @@
     $('#set-idle').value = settings.idleSeconds;
     $('#set-autosave').checked = Boolean(settings.autoSave);
     $('#set-pin').value = settings.pin;
+    $('#set-paper').value = settings.paper;
+    $('#set-printmode').value = settings.printMode;
+    $('#frames-progress').textContent = '';
+    renderFrameAdmin();
     $('#key-test-result').textContent = '';
     $('#key-test-result').className = 'small';
     renderUsage();
@@ -740,7 +1161,7 @@
 
   function renderUsage() {
     const u = getUsage();
-    $('#usage-text').textContent = `오늘 ${u.count}번 변신했어요 (하루 최대 ${settings.dailyLimit}번)` +
+    $('#usage-text').textContent = `오늘 ${u.count}번 변신했어요 (하루 최대 ${settings.dailyLimit}번) · 꾸미기 배경 ${u.frames}장 그림` +
       (u.tokens ? ` · 사용 토큰 약 ${u.tokens.toLocaleString()}개` : '');
   }
 
@@ -757,6 +1178,8 @@
       dailyLimit: Math.max(1, parseInt($('#set-limit').value, 10) || DEFAULTS.dailyLimit),
       idleSeconds: Math.max(20, parseInt($('#set-idle').value, 10) || DEFAULTS.idleSeconds),
       autoSave: $('#set-autosave').checked,
+      paper: $('#set-paper').value,
+      printMode: $('#set-printmode').value,
       pin,
     };
     saveSettings();
@@ -799,7 +1222,7 @@
   });
   $('#btn-usage-reset').addEventListener('click', () => {
     if (!window.confirm('오늘 변신 횟수를 0으로 되돌릴까요?')) return;
-    writeJSON(USAGE_KEY, { date: todayStr(), count: 0, tokens: 0 });
+    writeJSON(USAGE_KEY, { date: todayStr(), count: 0, frames: 0, tokens: 0 });
     renderUsage();
   });
   $('#btn-open-gallery').addEventListener('click', () => { if (collectSettings()) openGallery(); });
