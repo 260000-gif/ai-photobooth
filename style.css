@@ -173,7 +173,7 @@ h2 { font-size: clamp(28px, 4vw, 42px); }
 .thumb { height: 64px; aspect-ratio: var(--ratio, 2 / 3); object-fit: cover; border-radius: 8px; border: 3px solid var(--paper); box-shadow: 0 4px 10px rgba(0,0,0,.15); }
 .style-grid {
   flex: 1; width: min(1180px, 100%); min-height: 0;
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: clamp(12px, 1.8vw, 20px);
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: clamp(12px, 1.8vw, 20px);
 }
 .style-card {
   background: var(--c, #eee); border-radius: var(--radius);

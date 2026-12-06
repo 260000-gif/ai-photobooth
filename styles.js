@@ -65,6 +65,24 @@ window.PHOTO_STYLES = [
       'a comic-book illustration of each person as an original superhero with a colorful costume and cape (no existing characters, symbols or logos), confident heroic pose, dynamic city skyline background',
   },
   {
+    id: 'idol',
+    emoji: '🎤',
+    name: '아이돌',
+    desc: '무대 위 K-팝 스타',
+    color: '#F6C1FF',
+    prompt:
+      'a glamorous K-pop idol concert poster: each person as an original K-pop idol (not any real celebrity) in a stylish, modest, age-appropriate stage outfit, performing on a sparkling concert stage with colorful spotlights, glitter and light sticks in the crowd',
+  },
+  {
+    id: 'taekwondo',
+    emoji: '🥋',
+    name: '태권도',
+    desc: '멋진 태권도 선수',
+    color: '#CFE6FF',
+    prompt:
+      'a dynamic sports illustration of each person as a taekwondo athlete wearing a crisp white dobok uniform with a black belt, in a powerful taekwondo stance inside a bright dojang with wooden floor and mats, energetic motion lines',
+  },
+  {
     id: 'clay',
     emoji: '🧸',
     name: '클레이 인형',
