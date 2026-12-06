@@ -227,14 +227,14 @@ h2 { font-size: clamp(28px, 4vw, 42px); }
 #card-img { box-shadow: 0 22px 44px rgba(34, 25, 43, .28); border-radius: 3px; background: #fff; }
 #card-img:not([src]) { display: none; }
 .deco-busy {
-  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
   background: rgba(34, 25, 43, .55); color: #fff; text-align: center; padding: 24px; border-radius: 18px;
 }
 .deco-busy[hidden] { display: none; }
 .deco-busy p { font-family: var(--display); font-size: clamp(20px, 2.6vw, 28px); margin: 0; max-width: 16em; }
 .spinner { width: 64px; height: 64px; border-radius: 50%; border: 7px solid rgba(255,255,255,.25); border-top-color: var(--sun); animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.deco-side { width: min(430px, 44%); flex: none; display: flex; flex-direction: column; gap: 12px; justify-content: center; overflow-y: auto; }
+.deco-side { width: min(430px, 44%); flex: none; display: flex; flex-direction: column; gap: 10px; justify-content: flex-start; min-height: 0; }
 .deco-side h2 { font-size: clamp(30px, 3.6vw, 42px); color: var(--red); }
 .step { font-family: var(--display); font-size: 21px; margin: 6px 0 0; }
 .step .muted { font-family: var(--body); font-size: 14px; }
@@ -253,6 +253,48 @@ h2 { font-size: clamp(28px, 4vw, 42px); }
   background: var(--ink); color: #fff; padding: 2px 6px; border-radius: 999px;
 }
 #deco-message { font-size: 20px; min-height: 56px; }
+
+/* 꾸미기 탭 */
+.deco-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; background: var(--line); padding: 5px; border-radius: 16px; flex: none; }
+.deco-tabs .tab { min-height: 50px; border-radius: 12px; font-family: var(--display); font-size: 19px; }
+.deco-tabs .tab.on { background: var(--paper); box-shadow: 0 2px 6px rgba(34, 25, 43, .12); }
+.tab-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 10px; padding: 3px; }
+.tab-panel[hidden] { display: none; }
+.tab-panel p { margin: 0; }
+
+/* 스티커 고르기 */
+.pack-row { display: flex; gap: 8px; overflow-x: auto; flex: none; padding: 2px 2px 6px; -webkit-overflow-scrolling: touch; }
+.pack-chip { position: relative; flex: none; min-height: 46px; padding: 8px 16px; border-radius: 999px; background: var(--paper); border: 2px solid var(--line); font-weight: 700; font-size: 15px; white-space: nowrap; }
+.pack-chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.pack-chip.fresh::after { content: 'AI'; position: absolute; top: -6px; right: -4px; font: 700 10px var(--body); background: var(--red); color: #fff; padding: 2px 6px; border-radius: 999px; }
+.sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+.sticker-pick { aspect-ratio: 1; border-radius: 14px; background: #fff; border: 2px solid var(--line); display: grid; place-items: center; padding: 6px; }
+.sticker-pick img { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; }
+.sticker-pick:active { transform: scale(.92); }
+.sticker-wait { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin: 14px 0; font-weight: 600; }
+.spinner.small { width: 26px; height: 26px; border-width: 4px; border-color: rgba(34, 25, 43, .15); border-top-color: var(--red); flex: none; }
+
+/* 카드 위에 붙인 스티커 */
+.sticker-layer { position: absolute; z-index: 2; overflow: hidden; touch-action: none; }
+.sticker { position: absolute; touch-action: none; }
+.sticker img { display: block; width: 100%; height: auto; pointer-events: none; -webkit-user-drag: none; }
+.sticker.on { outline: 3px dashed var(--red); outline-offset: 4px; border-radius: 6px; }
+.sticker-tools {
+  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 3;
+  display: flex; gap: 8px; padding: 8px; border-radius: 999px; background: rgba(34, 25, 43, .9); box-shadow: 0 10px 24px rgba(0, 0, 0, .25);
+}
+.sticker-tools[hidden] { display: none; }
+.sticker-tools button { width: 54px; height: 54px; border-radius: 50%; background: rgba(255, 255, 255, .14); color: #fff; font-size: 22px; }
+.sticker-tools button:active { background: rgba(255, 255, 255, .3); }
+.sticker-tools button.del { background: var(--red); }
+
+/* 선생님 설정: 스티커 팩 미리보기 */
+.st-thumb {
+  width: 100%; aspect-ratio: 3 / 2; border-radius: 8px; padding: 4px; overflow: hidden;
+  background: repeating-conic-gradient(#f3eee6 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; place-items: center; font-size: 30px;
+}
+.st-thumb img { width: 100%; height: 100%; object-fit: contain; }
 .deco-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 4px; }
 .deco-actions .act { text-align: center; }
 .act:disabled { opacity: .5; }
@@ -331,7 +373,7 @@ input[type=text], input[type=password], input[type=number], select {
   .act { text-align: center; }
   .hint { display: none; }
   #s-decorate { flex-direction: column; align-items: center; }
-  .deco-side { width: min(720px, 100%); justify-content: flex-start; overflow: visible; gap: 8px; }
+  .deco-side { width: min(720px, 100%); flex: none; max-height: 50%; gap: 8px; }
   .deco-side h2 { display: none; }
   .theme-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .theme-chip { min-height: 62px; }

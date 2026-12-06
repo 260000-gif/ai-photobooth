@@ -141,3 +141,37 @@ window.FRAME_RULES = [
   'Cute, colorful, high-quality illustration that children will love, wholesome and cheerful.',
   'Absolutely no text, letters, numbers, logos, watermarks or people.',
 ].join(' ');
+
+/*
+ * ⭐ 꾸미기 스티커
+ * - STICKER_PACKS: AI가 한 번에 9개씩 그려 주는 스티커 팩 (투명 배경 → 자동으로 하나씩 잘라 씀)
+ *   팩마다 한 번만 그리고 아이패드에 보관합니다. 선생님 설정에서 미리 만들거나 더 만들 수 있어요.
+ * - STICKER_EMOJIS / STICKER_WORDS: AI 없이 바로 쓰는 기본 스티커 (무료)
+ */
+window.STICKER_PACKS = [
+  { id: 'sweets', emoji: '🍰', name: '달콤 간식',
+    prompt: 'smiling desserts and snacks with happy faces - a strawberry, a donut, an ice cream cone, a cupcake, a macaron, a lollipop, a pudding, a cookie and a slice of watermelon' },
+  { id: 'sparkle', emoji: '✨', name: '반짝 장식',
+    prompt: 'glittery decorations - a shiny gold star, a pink heart, a satin ribbon bow, a tiny crown, a rainbow, a gemstone, a butterfly, a flower and a shooting star' },
+  { id: 'school', emoji: '🎒', name: '학교 생활',
+    prompt: 'school supplies with happy faces - a pencil, a notebook, a backpack, a ruler, a crayon, a gold medal, a trophy, an apple and a globe' },
+  { id: 'winter', emoji: '⛄', name: '겨울 축제',
+    prompt: 'cozy winter holiday items - a smiling snowman, a gingerbread cookie, knitted mittens, a little Christmas tree, a gift box, a candy cane, a baby reindeer, a snowflake and a cup of hot cocoa' },
+];
+
+window.STICKER_RULES = [
+  'A sticker sheet of exactly 9 separate die-cut stickers on a fully transparent background, arranged in a neat 3x3 grid',
+  'with exactly one sticker centered in each cell and wide empty transparent gaps between neighboring stickers.',
+  'Stickers must never touch, overlap or be grouped together; each listed item is its own sticker.',
+  'Each sticker has a thick clean white outline.',
+  'Every design is original, not from any existing game, anime, movie or brand.',
+  "Cute, colorful, glossy children's sticker style. No text, no letters, no background scenery, no frame.",
+].join(' ');
+
+window.STICKER_EMOJIS = [
+  '⭐', '🌟', '✨', '💖', '💕', '❤️', '🧡', '💛', '💚', '💙', '💜', '🎀', '👑', '🌈', '☀️', '🌙', '☁️', '🌸',
+  '🌷', '🌻', '🍀', '🦋', '🐰', '🐻', '🐱', '🐶', '🦄', '🐥', '🐧', '🐼', '🦊', '🐹', '🍓', '🍒', '🍰', '🧁',
+  '🍭', '🍦', '🎈', '🎉', '🎁', '🎵', '🎨', '⚽', '🏆', '🥇', '📚', '✏️', '🚀', '🪐', '💎', '😎', '😍', '🥳', '👍', '✌️',
+];
+
+window.STICKER_WORDS = ['최고!', '사랑해', '짱!', '행복해', '멋져!', '화이팅!', '우리 반 ♥', '고마워', '축하해!', 'BEST', 'LOVE', '2026'];

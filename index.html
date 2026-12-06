@@ -123,8 +123,16 @@
 
   <!-- ⑦ 꾸미기 · 인쇄 -->
   <section class="screen" id="s-decorate">
-    <div class="card-stage">
+    <div class="card-stage" id="card-stage">
       <img id="card-img" alt="인쇄될 사진 미리보기">
+      <div class="sticker-layer" id="sticker-layer" aria-label="스티커 붙이는 곳"></div>
+      <div class="sticker-tools" id="sticker-tools" hidden>
+        <button data-act="smaller" aria-label="작게">➖</button>
+        <button data-act="bigger" aria-label="크게">➕</button>
+        <button data-act="left" aria-label="왼쪽으로 돌리기">↺</button>
+        <button data-act="right" aria-label="오른쪽으로 돌리기">↻</button>
+        <button data-act="delete" class="del" aria-label="지우기">🗑️</button>
+      </div>
       <div class="deco-busy" id="deco-busy" hidden>
         <div class="spinner" aria-hidden="true"></div>
         <p id="deco-busy-msg"></p>
@@ -132,10 +140,23 @@
     </div>
     <div class="deco-side">
       <h2>예쁘게 꾸며 볼까요?</h2>
-      <p class="step">① 배경 고르기</p>
-      <div class="theme-grid" id="theme-grid"></div>
-      <p class="step">② 한마디 쓰기 <span class="muted">(안 써도 돼요)</span></p>
-      <input type="text" id="deco-message" maxlength="20" placeholder="예: 우리 반 최고! ❤️" enterkeyhint="done" autocomplete="off">
+      <div class="deco-tabs" role="tablist">
+        <button class="tab on" data-tab="bg" role="tab">🖼️ 배경</button>
+        <button class="tab" data-tab="sticker" role="tab">⭐ 스티커</button>
+        <button class="tab" data-tab="text" role="tab">✏️ 한마디</button>
+      </div>
+      <div class="tab-panel" data-panel="bg">
+        <div class="theme-grid" id="theme-grid"></div>
+      </div>
+      <div class="tab-panel" data-panel="sticker" hidden>
+        <div class="pack-row" id="pack-row"></div>
+        <div class="sticker-grid" id="sticker-grid"></div>
+        <p class="small muted sticker-note">누르면 사진에 붙어요. 손가락으로 옮기고, 두 손가락으로 크기와 방향을 바꿔요.</p>
+      </div>
+      <div class="tab-panel" data-panel="text" hidden>
+        <p class="small muted">사진 아래에 들어갈 한마디를 써 주세요. (안 써도 돼요)</p>
+        <input type="text" id="deco-message" maxlength="20" placeholder="예: 우리 반 최고! ❤️" enterkeyhint="done" autocomplete="off">
+      </div>
       <div class="deco-actions">
         <button class="act primary" id="btn-deco-print">🖨️ 인쇄하기</button>
         <button class="act" id="btn-deco-share">📤 보내기</button>
@@ -241,6 +262,16 @@
         <div class="row left">
           <button class="pill" id="btn-frames-all" type="button">✨ 없는 배경 모두 미리 만들기</button>
           <span class="small" id="frames-progress"></span>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>AI 스티커 팩</legend>
+        <p class="small muted">AI가 팩마다 스티커 9개를 그려서 하나씩 잘라 보관해요. 미리 만들어 두면 학생들이 바로 쓸 수 있어요. “더 만들기”를 누르면 같은 팩에 9개씩 더 생겨요. (이모지·글씨 스티커는 AI 없이 바로 쓸 수 있어요)</p>
+        <div class="frame-admin" id="sticker-admin"></div>
+        <div class="row left">
+          <button class="pill" id="btn-stickers-all" type="button">✨ 없는 스티커 팩 모두 만들기</button>
+          <span class="small" id="stickers-progress"></span>
         </div>
       </fieldset>
 

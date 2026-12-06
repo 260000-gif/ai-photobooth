@@ -42,11 +42,11 @@
   }
   function getUsage() {
     const u = readJSON(USAGE_KEY, null);
-    return u && u.date === todayStr() ? { frames: 0, ...u } : { date: todayStr(), count: 0, frames: 0, tokens: 0 };
+    return u && u.date === todayStr() ? { frames: 0, stickers: 0, ...u } : { date: todayStr(), count: 0, frames: 0, stickers: 0, tokens: 0 };
   }
   function addUsage(tokens, kind = 'photo') {
     const u = getUsage();
-    if (kind === 'frame') u.frames += 1; else u.count += 1;
+    if (kind === 'frame') u.frames += 1; else if (kind === 'sticker') u.stickers += 1; else u.count += 1;
     u.tokens += Number(tokens) || 0;
     writeJSON(USAGE_KEY, u);
   }
@@ -68,6 +68,7 @@
     message: '',
     cardBlob: null,
     cardUrl: '',
+    stickers: [],
     shooting: false,
   };
 
@@ -97,6 +98,7 @@
     state.galleryId = '';
     state.theme = 'plain';
     state.message = '';
+    state.stickers = [];
     state.style = null;
   }
 
@@ -588,11 +590,12 @@
   function db() {
     if (!dbPromise) {
       dbPromise = new Promise((resolve, reject) => {
-        const req = indexedDB.open('aiPhotoBooth', 2);
+        const req = indexedDB.open('aiPhotoBooth', 3);
         req.onupgradeneeded = () => {
           const d = req.result;
           if (!d.objectStoreNames.contains('results')) d.createObjectStore('results', { keyPath: 'id' });
           if (!d.objectStoreNames.contains('frames')) d.createObjectStore('frames', { keyPath: 'key' });
+          if (!d.objectStoreNames.contains('stickers')) d.createObjectStore('stickers', { keyPath: 'key' });
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
@@ -856,11 +859,12 @@
     ctx.fillStyle = '#8a7f93';
     fitFont(ctx, sub, BODY_FONT, Math.round(lh * 0.19), lw * 0.9, '600');
     ctx.fillText(sub, W / 2, lt + lh * 0.75);
-    return new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.93));
+    const blob = await new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.93));
+    return { blob, canvas: c };
   }
 
   /* ── 꾸미기 화면 ── */
-  const deco = { photo: null, frame: null, token: 0, seq: 0 };
+  const deco = { photo: null, frame: null, base: null, token: 0, seq: 0 };
   let decoRenderTimer = 0;
 
   async function openDecorate() {
@@ -869,7 +873,11 @@
     $('#deco-message').value = state.message || '';
     $('#print-hint').hidden = settings.printMode === 'dialog';
     renderThemeChips();
+    renderPackChips();
+    switchTab('bg');
+    selectSticker(null);
     show('decorate');
+    rebuildStickerLayer();
     selectTheme(state.theme || 'plain');
   }
 
@@ -934,13 +942,14 @@
   async function renderCard() {
     if (!deco.photo) return;
     const seq = ++deco.seq;
-    const blob = await composeCard({
+    const { blob, canvas } = await composeCard({
       photo: deco.photo,
       frame: deco.frame,
       message: state.message,
       styleName: state.style ? state.style.name : '',
     });
     if (seq !== deco.seq || !blob) return;
+    deco.base = canvas;
     state.cardBlob = blob;
     if (state.cardUrl) URL.revokeObjectURL(state.cardUrl);
     state.cardUrl = URL.createObjectURL(blob);
@@ -955,11 +964,11 @@
   $('#deco-message').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
 
   /* 꾸민 카드를 보관함 사진에 덧붙여 저장 */
-  async function saveCard() {
-    if (!settings.autoSave || !state.galleryId || !state.cardBlob) return;
+  async function saveCard(finalBlob) {
+    if (!settings.autoSave || !state.galleryId || !finalBlob) return;
     try {
       const item = await dbGet(state.galleryId);
-      if (item) { item.card = state.cardBlob; await dbPut(item); }
+      if (item) { item.card = finalBlob; await dbPut(item); }
     } catch { /* 저장 실패해도 인쇄는 계속 */ }
   }
 
@@ -987,18 +996,598 @@
     img.src = url;
   }
 
+  // 인쇄 · 보내기: 공유 메뉴는 '누른 순간'에만 열리므로 스티커 합치기를 동기식으로 바로 처리
   $('#btn-deco-print').addEventListener('click', () => {
-    if (!state.cardBlob) return;
-    printImage(state.cardBlob);
-    saveCard();
+    const final = buildFinalBlob();
+    if (!final) return;
+    selectSticker(null);
+    printImage(final);
+    saveCard(final);
   });
   $('#btn-deco-share').addEventListener('click', () => {
-    if (!state.cardBlob) return;
-    shareBlobs([state.cardBlob]);
-    saveCard();
+    const final = buildFinalBlob();
+    if (!final) return;
+    selectSticker(null);
+    shareBlobs([final]);
+    saveCard(final);
   });
   $('#btn-deco-back').addEventListener('click', () => show('result'));
   $('#btn-deco-home').addEventListener('click', goHome);
+
+  /* ───────────── 스티커 ───────────── */
+  const PACKS = window.STICKER_PACKS || [];
+  const STICKER_RULES = window.STICKER_RULES || '';
+  const EMOJIS = window.STICKER_EMOJIS || [];
+  const WORDS = window.STICKER_WORDS || [];
+  const BUILTIN = [
+    { id: 'emoji', emoji: '😊', name: '이모지' },
+    { id: 'words', emoji: '💬', name: '글씨' },
+  ];
+  const MAX_STICKERS = 30;
+
+  const getPack = (id) => dbRun('stickers', 'readonly', (s) => s.get(id))
+    .then((r) => (r && r.items) || []).catch(() => []);
+  const putPack = (id, items) => dbRun('stickers', 'readwrite', (s) => s.put({ key: id, items, updatedAt: Date.now() }));
+
+  /* AI가 그린 스티커 시트(투명 배경)를 스티커 하나하나로 자르기 */
+  async function segmentSheet(blob) {
+    const img = await loadImage(URL.createObjectURL(blob), true);
+    const W = img.naturalWidth;
+    const H = img.naturalHeight;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, W, H);
+    const px = data.data;
+
+    // 배경이 투명하지 않게 왔다면: 가장자리와 이어진 배경색을 지워서 투명하게
+    let clear = 0;
+    for (let i = 3; i < px.length; i += 16) if (px[i] < 16) clear += 1;
+    if (clear / (px.length / 16) < 0.08) {
+      const corner = (x, y) => (y * W + x) * 4;
+      const bg = [0, 1, 2].map((k) => (px[corner(0, 0) + k] + px[corner(W - 1, 0) + k] + px[corner(0, H - 1) + k] + px[corner(W - 1, H - 1) + k]) / 4);
+      const seen = new Uint8Array(W * H);
+      const stack = [];
+      for (let x = 0; x < W; x++) stack.push(x, (H - 1) * W + x);
+      for (let y = 0; y < H; y++) stack.push(y * W, y * W + W - 1);
+      while (stack.length) {
+        const p = stack.pop();
+        if (seen[p]) continue;
+        seen[p] = 1;
+        const o = p * 4;
+        if (Math.abs(px[o] - bg[0]) + Math.abs(px[o + 1] - bg[1]) + Math.abs(px[o + 2] - bg[2]) > 60) continue;
+        px[o + 3] = 0;
+        const x = p % W;
+        if (x > 0) stack.push(p - 1);
+        if (x < W - 1) stack.push(p + 1);
+        if (p >= W) stack.push(p - W);
+        if (p < W * (H - 1)) stack.push(p + W);
+      }
+      ctx.putImageData(data, 0, 0);
+    }
+
+    // 512×512 격자에서 불투명한 덩어리 찾기 (반투명 그림자로 이어진 이웃은 떼어 냄)
+    const S = 512;
+    const sx = W / S;
+    const sy = H / S;
+    const mask = new Uint8Array(S * S);
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const o = (Math.floor((y + 0.5) * sy) * W + Math.floor((x + 0.5) * sx)) * 4;
+        mask[y * S + x] = px[o + 3] > 110 ? 1 : 0;
+      }
+    }
+    const lab = new Int32Array(S * S);
+    const comps = [];
+    for (let i = 0; i < S * S; i++) {
+      if (!mask[i] || lab[i]) continue;
+      const id = comps.length + 1;
+      const comp = { id, x0: S, y0: S, x1: 0, y1: 0, n: 0, cells: [] };
+      const st = [i];
+      lab[i] = id;
+      while (st.length) {
+        const p = st.pop();
+        const x = p % S;
+        const y = (p - x) / S;
+        comp.n += 1;
+        comp.cells.push(p);
+        if (x < comp.x0) comp.x0 = x;
+        if (x > comp.x1) comp.x1 = x;
+        if (y < comp.y0) comp.y0 = y;
+        if (y > comp.y1) comp.y1 = y;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= S) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= S) continue;
+            const q = ny * S + nx;
+            if (mask[q] && !lab[q]) { lab[q] = id; st.push(q); }
+          }
+        }
+      }
+      comps.push(comp);
+    }
+    // 큰 덩어리 = 스티커, 작은 조각은 가까운 스티커에 붙이거나 버리기
+    const minN = S * S * 0.0015;
+    const big = comps.filter((k) => k.n >= minN && k.n <= S * S * 0.5);
+    const G = 8;
+    for (const k of comps) {
+      if (k.n >= minN) continue;
+      const host = big.find((b) => k.x1 >= b.x0 - G && k.x0 <= b.x1 + G && k.y1 >= b.y0 - G && k.y0 <= b.y1 + G);
+      if (!host) continue;
+      for (const p of k.cells) lab[p] = host.id;
+      host.x0 = Math.min(host.x0, k.x0);
+      host.y0 = Math.min(host.y0, k.y0);
+      host.x1 = Math.max(host.x1, k.x1);
+      host.y1 = Math.max(host.y1, k.y1);
+    }
+    const good = big;
+    good.forEach((k) => { k.cx = (k.x0 + k.x1) / 2; k.cy = (k.y0 + k.y1) / 2; k.cells = null; });
+    good.sort((a, b) => (Math.abs(a.cy - b.cy) < S * 0.12 ? a.cx - b.cx : a.cy - b.cy));
+
+    const out = [];
+    for (const k of good.slice(0, 12)) {
+      const x0 = Math.max(0, Math.floor((k.x0 - 2) * sx));
+      const y0 = Math.max(0, Math.floor((k.y0 - 2) * sy));
+      const x1 = Math.min(W, Math.ceil((k.x1 + 3) * sx));
+      const y1 = Math.min(H, Math.ceil((k.y1 + 3) * sy));
+      const w = x1 - x0;
+      const h = y1 - y0;
+      const part = ctx.getImageData(x0, y0, w, h);
+      // 옆 스티커 조각이 상자 안에 들어왔으면 지우기
+      for (let yy = 0; yy < h; yy++) {
+        const ly = Math.min(S - 1, Math.floor((y0 + yy) / sy));
+        for (let xx = 0; xx < w; xx++) {
+          const lx = Math.min(S - 1, Math.floor((x0 + xx) / sx));
+          // 이 스티커(또는 바로 옆 2칸 안)가 아니면 지우기 — 가장자리의 반투명 그림자는 살림
+          let mine = false;
+          for (let dy = -2; dy <= 2 && !mine; dy++) {
+            for (let dx = -2; dx <= 2 && !mine; dx++) {
+              const qy = ly + dy;
+              const qx = lx + dx;
+              if (qy >= 0 && qx >= 0 && qy < S && qx < S && lab[qy * S + qx] === k.id) mine = true;
+            }
+          }
+          if (!mine) part.data[(yy * w + xx) * 4 + 3] = 0;
+        }
+      }
+      const pc = document.createElement('canvas');
+      pc.width = w;
+      pc.height = h;
+      pc.getContext('2d').putImageData(part, 0, 0);
+      const pb = await new Promise((resolve) => pc.toBlob(resolve, 'image/png'));
+      if (pb) out.push({ blob: pb, aspect: h / w });
+    }
+    return out;
+  }
+
+  /* GPT로 스티커 시트 한 장(9개) 그리기 → 잘라서 팩에 더하기 */
+  const stickerJobs = new Map();
+  function generateStickerSheet(pack, { replace = false } = {}) {
+    if (stickerJobs.has(pack.id)) return stickerJobs.get(pack.id);
+    const job = (async () => {
+      const ctrl = new AbortController();
+      const timeout = setTimeout(() => ctrl.abort(), 180000);
+      try {
+        let res;
+        try {
+          res = await fetch(`${API}/images/generations`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${settings.apiKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: settings.model,
+              prompt: `${STICKER_RULES} Stickers: ${pack.prompt}.`,
+              size: '1024x1024',
+              quality: settings.quality,
+              background: 'transparent',
+              output_format: 'png',
+              n: 1,
+            }),
+            signal: ctrl.signal,
+          });
+        } catch (err) {
+          if (err.name === 'AbortError') throw new FriendlyError('스티커 그리기가 너무 오래 걸려요.', '3분 시간 초과');
+          throw new FriendlyError('인터넷 연결을 확인해 주세요.', String(err && err.message));
+        }
+        const body = await res.json().catch(() => null);
+        if (!res.ok) throw explainApiError(res.status, body);
+        const b64 = body && body.data && body.data[0] && body.data[0].b64_json;
+        if (!b64) throw new FriendlyError('AI가 스티커를 돌려주지 않았어요.', '응답에 이미지 없음');
+        addUsage(body.usage && body.usage.total_tokens, 'sticker');
+        const pieces = await segmentSheet(b64ToBlob(b64, 'image/png'));
+        if (!pieces.length) throw new FriendlyError('스티커를 잘라 내지 못했어요. 다시 만들어 주세요.', '시트에서 스티커를 찾지 못함');
+        const items = replace ? pieces : [...(await getPack(pack.id)), ...pieces];
+        await putPack(pack.id, items);
+        delete stickerUrlCache[pack.id];
+        return items;
+      } finally {
+        clearTimeout(timeout);
+        stickerJobs.delete(pack.id);
+      }
+    })();
+    stickerJobs.set(pack.id, job);
+    return job;
+  }
+
+  /* AI 없이 바로 쓰는 기본 스티커 (이모지 · 글씨) */
+  function emojiSticker(ch) {
+    const S = 220;
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext('2d');
+    ctx.font = '150px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const o = 9;
+    ctx.shadowColor = '#ffffff';
+    for (const [dx, dy] of [[o, 0], [-o, 0], [0, o], [0, -o], [o * 0.7, o * 0.7], [-o * 0.7, o * 0.7], [o * 0.7, -o * 0.7], [-o * 0.7, -o * 0.7]]) {
+      ctx.shadowOffsetX = dx;
+      ctx.shadowOffsetY = dy;
+      ctx.fillText(ch, S / 2, S / 2 + 8);
+    }
+    ctx.shadowColor = 'transparent';
+    ctx.fillText(ch, S / 2, S / 2 + 8);
+    return c;
+  }
+  const WORD_COLORS = ['#e8412c', '#ff5c9a', '#7b61ff', '#139c8f', '#ff8a00', '#2d8fe0'];
+  function wordSticker(word, i) {
+    const size = 96;
+    const m = document.createElement('canvas').getContext('2d');
+    m.font = `${size}px ${DISPLAY_FONT}`;
+    const tw = Math.ceil(m.measureText(word).width);
+    const c = document.createElement('canvas');
+    c.width = tw + 64;
+    c.height = Math.round(size * 1.6);
+    const ctx = c.getContext('2d');
+    ctx.font = `${size}px ${DISPLAY_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 26;
+    ctx.shadowColor = 'rgba(34, 25, 43, .25)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 4;
+    ctx.strokeText(word, c.width / 2, c.height / 2 + 4);
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = WORD_COLORS[i % WORD_COLORS.length];
+    ctx.fillText(word, c.width / 2, c.height / 2 + 4);
+    return c;
+  }
+
+  // 팩별 스티커 그림 주소 (세션 동안 유지 — 이미 붙인 스티커가 깨지지 않게)
+  const stickerUrlCache = {};
+  async function packStickers(id) {
+    if (stickerUrlCache[id]) return stickerUrlCache[id];
+    let list = [];
+    if (id === 'emoji') {
+      list = EMOJIS.map((ch) => ({ src: emojiSticker(ch).toDataURL('image/png'), aspect: 1 }));
+    } else if (id === 'words') {
+      try { await document.fonts.load(`96px Jua`); } catch { /* 기본 글꼴 */ }
+      list = WORDS.map((w, i) => { const c = wordSticker(w, i); return { src: c.toDataURL('image/png'), aspect: c.height / c.width }; });
+    } else {
+      list = (await getPack(id)).map((it) => ({ src: URL.createObjectURL(it.blob), aspect: it.aspect }));
+    }
+    if (list.length) stickerUrlCache[id] = list;
+    return list;
+  }
+
+  /* ── 꾸미기 화면: 탭 ── */
+  function switchTab(name) {
+    document.querySelectorAll('.deco-tabs .tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === name));
+    document.querySelectorAll('.tab-panel').forEach((p) => { p.hidden = p.dataset.panel !== name; });
+    if (name === 'sticker' && !currentPack) selectPack(BUILTIN[0].id);
+  }
+  document.querySelectorAll('.deco-tabs .tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)));
+
+  /* ── 스티커 팩 고르기 ── */
+  let currentPack = '';
+  let packToken = 0;
+  function renderPackChips() {
+    const row = $('#pack-row');
+    row.textContent = '';
+    for (const p of [...BUILTIN, ...PACKS]) {
+      const b = document.createElement('button');
+      b.className = 'pack-chip';
+      b.dataset.id = p.id;
+      b.textContent = `${p.emoji || '⭐'} ${p.name}`;
+      b.addEventListener('click', () => selectPack(p.id));
+      row.append(b);
+      if (!BUILTIN.some((x) => x.id === p.id)) getPack(p.id).then((items) => b.classList.toggle('fresh', !items.length));
+    }
+    currentPack = '';
+  }
+
+  async function selectPack(id) {
+    currentPack = id;
+    const my = ++packToken;
+    document.querySelectorAll('.pack-chip').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
+    const grid = $('#sticker-grid');
+    grid.textContent = '';
+    let list = await packStickers(id);
+    const pack = PACKS.find((p) => p.id === id);
+    if (!list.length && pack) {
+      grid.innerHTML = '<p class="sticker-wait"><span class="spinner small"></span>AI가 스티커를 그리고 있어요… (10~40초)</p>';
+      try {
+        await generateStickerSheet(pack);
+        const chip = document.querySelector(`.pack-chip[data-id="${id}"]`);
+        if (chip) chip.classList.remove('fresh');
+        list = await packStickers(id);
+      } catch (err) {
+        if (my !== packToken) return;
+        grid.textContent = '';
+        const p = document.createElement('p');
+        p.className = 'sticker-wait';
+        p.textContent = err instanceof FriendlyError ? err.message : '스티커를 그리지 못했어요.';
+        grid.append(p);
+        return;
+      }
+    }
+    if (my !== packToken) return;
+    grid.textContent = '';
+    for (const st of list) {
+      const b = document.createElement('button');
+      b.className = 'sticker-pick';
+      const im = document.createElement('img');
+      im.src = st.src;
+      im.alt = '';
+      im.draggable = false;
+      b.append(im);
+      b.addEventListener('click', () => addSticker(st.src, st.aspect));
+      grid.append(b);
+    }
+  }
+
+  /* ── 카드 위 스티커 층 ── */
+  const layer = $('#sticker-layer');
+  let selected = null;
+  let uidSeq = 0;
+
+  function syncLayer() {
+    const img = $('#card-img');
+    if (!img.naturalWidth || !img.offsetWidth) return;
+    layer.style.left = `${img.offsetLeft}px`;
+    layer.style.top = `${img.offsetTop}px`;
+    layer.style.width = `${img.offsetWidth}px`;
+    layer.style.height = `${img.offsetHeight}px`;
+  }
+  $('#card-img').addEventListener('load', syncLayer);
+  new ResizeObserver(syncLayer).observe($('#card-stage'));
+
+  function placeSticker(s) {
+    s.el.style.left = `${s.x * 100}%`;
+    s.el.style.top = `${s.y * 100}%`;
+    s.el.style.width = `${s.w * 100}%`;
+    s.el.style.transform = `translate(-50%, -50%) rotate(${s.rot}deg)`;
+  }
+
+  function makeStickerEl(s) {
+    const el = document.createElement('div');
+    el.className = 'sticker';
+    const im = document.createElement('img');
+    im.src = s.src;
+    im.alt = '';
+    im.draggable = false;
+    el.append(im);
+    s.el = el;
+    s.img = im;
+    placeSticker(s);
+    layer.append(el);
+  }
+
+  function rebuildStickerLayer() {
+    layer.textContent = '';
+    for (const s of state.stickers) makeStickerEl(s);
+    requestAnimationFrame(syncLayer);
+  }
+
+  function addSticker(src, aspect) {
+    if (state.stickers.length >= MAX_STICKERS) { toast(`스티커는 ${MAX_STICKERS}개까지 붙일 수 있어요.`); return; }
+    const jitter = () => (Math.random() - 0.5) * 0.25;
+    const s = { uid: ++uidSeq, src, aspect: aspect || 1, x: 0.5 + jitter(), y: 0.42 + jitter(), w: aspect > 0.75 ? 0.24 : 0.32, rot: Math.round((Math.random() - 0.5) * 24) };
+    state.stickers.push(s);
+    makeStickerEl(s);
+    selectSticker(s);
+  }
+
+  function selectSticker(s) {
+    selected = s;
+    for (const t of state.stickers) t.el && t.el.classList.toggle('on', t === s);
+    if (s) {
+      // 고른 스티커를 맨 위로
+      state.stickers = state.stickers.filter((t) => t !== s).concat(s);
+      layer.append(s.el);
+    }
+    $('#sticker-tools').hidden = !s;
+  }
+
+  function removeSticker(s) {
+    state.stickers = state.stickers.filter((t) => t !== s);
+    s.el.remove();
+    selectSticker(null);
+  }
+
+  // 한 손가락: 옮기기 / 두 손가락: 크기·방향 바꾸기
+  const pointers = new Map();
+  let gesture = null;
+  function gesturePoints() {
+    const pts = [...pointers.values()];
+    const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length;
+    const cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+    let dist = 0;
+    let ang = 0;
+    if (pts.length >= 2) {
+      dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      ang = (Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) * 180) / Math.PI;
+    }
+    return { cx, cy, dist, ang, n: pts.length };
+  }
+  function startGesture() {
+    if (!selected || !pointers.size) { gesture = null; return; }
+    gesture = { s: selected, x: selected.x, y: selected.y, w: selected.w, rot: selected.rot, p: gesturePoints() };
+  }
+  layer.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest('.sticker');
+    if (!pointers.size) {
+      if (!el) { selectSticker(null); return; }
+      selectSticker(state.stickers.find((t) => t.el === el) || null);
+    }
+    if (!selected) return;
+    e.preventDefault();
+    try { layer.setPointerCapture(e.pointerId); } catch { /* 무시 */ }
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    startGesture();
+  });
+  layer.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId) || !gesture) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const now = gesturePoints();
+    const g = gesture;
+    const lw = layer.offsetWidth || 1;
+    const lh = layer.offsetHeight || 1;
+    g.s.x = Math.min(1.05, Math.max(-0.05, g.x + (now.cx - g.p.cx) / lw));
+    g.s.y = Math.min(1.05, Math.max(-0.05, g.y + (now.cy - g.p.cy) / lh));
+    if (now.n >= 2 && g.p.n >= 2 && g.p.dist > 0) {
+      g.s.w = Math.min(0.9, Math.max(0.06, g.w * (now.dist / g.p.dist)));
+      g.s.rot = g.rot + (now.ang - g.p.ang);
+    }
+    placeSticker(g.s);
+  });
+  const endPointer = (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+    startGesture();
+  };
+  layer.addEventListener('pointerup', endPointer);
+  layer.addEventListener('pointercancel', endPointer);
+
+  $('#sticker-tools').addEventListener('click', (e) => {
+    const act = e.target.closest('button') && e.target.closest('button').dataset.act;
+    if (!act || !selected) return;
+    const s = selected;
+    if (act === 'smaller') s.w = Math.max(0.06, s.w * 0.85);
+    if (act === 'bigger') s.w = Math.min(0.9, s.w * 1.18);
+    if (act === 'left') s.rot -= 15;
+    if (act === 'right') s.rot += 15;
+    if (act === 'delete') { removeSticker(s); return; }
+    placeSticker(s);
+  });
+
+  /* 인쇄용 최종 그림: 카드 + 스티커 (누르는 순간 바로 만들 수 있게 동기식) */
+  function buildFinalBlob() {
+    const base = deco.base;
+    if (!base) return state.cardBlob;
+    if (!state.stickers.length) return state.cardBlob;
+    const c = document.createElement('canvas');
+    c.width = base.width;
+    c.height = base.height;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(base, 0, 0);
+    for (const s of state.stickers) {
+      if (!s.img || !s.img.naturalWidth) continue;
+      const w = s.w * c.width;
+      const h = w * s.aspect;
+      ctx.save();
+      ctx.translate(s.x * c.width, s.y * c.height);
+      ctx.rotate((s.rot * Math.PI) / 180);
+      ctx.drawImage(s.img, -w / 2, -h / 2, w, h);
+      ctx.restore();
+    }
+    const url = c.toDataURL('image/jpeg', 0.93);
+    return b64ToBlob(url.slice(url.indexOf(',') + 1), 'image/jpeg');
+  }
+
+  /* ── 선생님 설정: AI 스티커 팩 ── */
+  let stickerAdminUrls = [];
+  async function renderStickerAdmin() {
+    stickerAdminUrls.forEach((u) => URL.revokeObjectURL(u));
+    stickerAdminUrls = [];
+    const grid = $('#sticker-admin');
+    grid.textContent = '';
+    for (const p of PACKS) {
+      const tile = document.createElement('div');
+      tile.className = 'frame-tile';
+      const thumb = document.createElement('div');
+      thumb.className = 'st-thumb';
+      const nm = document.createElement('span');
+      nm.className = 'nm';
+      nm.textContent = `${p.emoji || ''} ${p.name}`;
+      const cnt = document.createElement('span');
+      cnt.className = 'small muted';
+      const row = document.createElement('div');
+      row.className = 'row tight';
+      const make = document.createElement('button');
+      make.className = 'pill small';
+      make.type = 'button';
+      const redo = document.createElement('button');
+      redo.className = 'pill small';
+      redo.type = 'button';
+      redo.textContent = '다시';
+      tile.append(thumb, nm, cnt, row);
+      grid.append(tile);
+      const items = await getPack(p.id);
+      cnt.textContent = items.length ? `${items.length}개` : '아직 없음';
+      make.textContent = items.length ? '+ 더 만들기' : '만들기';
+      row.append(make);
+      if (items.length) row.append(redo);
+      for (const it of items.slice(0, 6)) {
+        const u = URL.createObjectURL(it.blob);
+        stickerAdminUrls.push(u);
+        const im = document.createElement('img');
+        im.src = u;
+        im.alt = '';
+        thumb.append(im);
+      }
+      if (!items.length) thumb.textContent = p.emoji || '⭐';
+      make.addEventListener('click', () => drawStickersFromSettings(p, make, false));
+      redo.addEventListener('click', () => drawStickersFromSettings(p, redo, true));
+    }
+  }
+
+  async function drawStickersFromSettings(pack, btn, replace) {
+    if (!collectSettings()) return;
+    if (!settings.apiKey) { toast('API 키를 먼저 넣어 주세요.'); return; }
+    btn.disabled = true;
+    btn.textContent = '그리는 중…';
+    try {
+      await generateStickerSheet(pack, { replace });
+      await renderStickerAdmin();
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = '다시 시도';
+      toast(err instanceof FriendlyError ? `${err.message} ${err.detail || ''}` : '스티커를 그리지 못했어요.', 5000);
+    }
+    renderUsage();
+  }
+
+  $('#btn-stickers-all').addEventListener('click', async () => {
+    if (!collectSettings()) return;
+    if (!settings.apiKey) { toast('API 키를 먼저 넣어 주세요.'); return; }
+    const out = $('#stickers-progress');
+    const btn = $('#btn-stickers-all');
+    const missing = [];
+    for (const p of PACKS) if (!(await getPack(p.id)).length) missing.push(p);
+    if (!missing.length) { out.textContent = '✅ 모든 스티커 팩이 준비되어 있어요.'; return; }
+    btn.disabled = true;
+    let failed = 0;
+    let stop = false;
+    for (let i = 0; i < missing.length && !stop; i++) {
+      const p = missing[i];
+      out.textContent = `${p.emoji} ${p.name} 그리는 중… (${i + 1}/${missing.length})`;
+      try { await generateStickerSheet(p); } catch (err) {
+        failed += 1;
+        if (err instanceof FriendlyError && !err.retry) { out.textContent = `❌ ${err.message} ${err.detail || ''}`; stop = true; }
+      }
+      await renderStickerAdmin();
+      renderUsage();
+    }
+    btn.disabled = false;
+    if (!stop) out.textContent = failed ? `⚠️ ${failed}개는 그리지 못했어요. 다시 눌러 주세요.` : '✅ 스티커 팩을 모두 만들었어요!';
+  });
 
   /* ── 선생님 설정: 꾸미기 배경 미리 만들기 ── */
   let frameAdminUrls = [];
@@ -1153,6 +1742,8 @@
     $('#set-printmode').value = settings.printMode;
     $('#frames-progress').textContent = '';
     renderFrameAdmin();
+    renderStickerAdmin();
+    $('#stickers-progress').textContent = '';
     $('#key-test-result').textContent = '';
     $('#key-test-result').className = 'small';
     renderUsage();
@@ -1161,7 +1752,7 @@
 
   function renderUsage() {
     const u = getUsage();
-    $('#usage-text').textContent = `오늘 ${u.count}번 변신했어요 (하루 최대 ${settings.dailyLimit}번) · 꾸미기 배경 ${u.frames}장 그림` +
+    $('#usage-text').textContent = `오늘 ${u.count}번 변신했어요 (하루 최대 ${settings.dailyLimit}번) · 꾸미기 배경 ${u.frames}장 · 스티커 시트 ${u.stickers}장 그림` +
       (u.tokens ? ` · 사용 토큰 약 ${u.tokens.toLocaleString()}개` : '');
   }
 
@@ -1222,7 +1813,7 @@
   });
   $('#btn-usage-reset').addEventListener('click', () => {
     if (!window.confirm('오늘 변신 횟수를 0으로 되돌릴까요?')) return;
-    writeJSON(USAGE_KEY, { date: todayStr(), count: 0, frames: 0, tokens: 0 });
+    writeJSON(USAGE_KEY, { date: todayStr(), count: 0, frames: 0, stickers: 0, tokens: 0 });
     renderUsage();
   });
   $('#btn-open-gallery').addEventListener('click', () => { if (collectSettings()) openGallery(); });
